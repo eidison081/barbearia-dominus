@@ -292,3 +292,5 @@ footer{border-top:3px solid var(--gold);padding:2rem 1.2rem 6.5rem;text-align:ce
 .dom-stage-big img{width:155px;height:auto}
 @media(max-width:900px){.dom-stage-big,.dom-stage-big img{width:130px}}
 @media(prefers-reduced-motion:reduce){#dom-big,.dom-stage{transition:none}}
+#dom-big.dom-rig{aspect-ratio:597/672}
+#dom-big .dom-part{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none}

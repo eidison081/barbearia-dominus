@@ -19,4 +19,5 @@ function foot($cfg){ ?></main><footer><p class="foot-giant" aria-hidden="true">D
  </section>
 </div>
 <script><?=file_get_contents(__DIR__.'/../public/assets/js/dom-animation.js')?></script>
+<script><?=file_get_contents(__DIR__.'/../public/assets/js/dom-rig.js')?></script>
 <script><?=file_get_contents(__DIR__.'/../public/assets/js/chat.js')?></script></body></html><?php } ?>
