@@ -92,4 +92,10 @@ ok(str_contains($eng,'dom-body')&&str_contains($eng,'t.body.animate')&&!str_cont
 ok(str_contains($css,'object-fit:contain')&&str_contains($css,'.dom-body'),'pequenos sem recorte + corpo no css');
 ok(str_contains($eng,'acordar')&&str_contains($eng,"state.mode='sleep'"),'ciclo dormir/acordar completo');
 ok(str_contains($eng,"state.mode==='idle'"),'idle só em repouso');
+// vida corporal: hierarquia real + gestos coordenados (17/12 15:43)
+ok(str_contains($eng,'PARENT=')&&str_contains($eng,"'cabeca':'pescoco'")&&str_contains($eng,"'mao-dir':'antebraco-dir'"),'hierarquia tronco>pescoco>cabeca e braco>antebraco>mao');
+ok(str_contains($eng,"'canela-esq':'coxa-esq'")&&str_contains($eng,"'pe-dir':'canela-dir'"),'hierarquia coxa>canela>pe');
+ok(str_contains($eng,'rigSnapshot')&&str_contains($eng,'rigFrom[name]'),'transição suave a partir da pose atual');
+ok(str_contains($eng,'Math.random()*0.2')&&str_contains($eng,'rigIdleMove'),'variação aleatória + idle vivo');
+ok(str_contains($css,'hierarquia'),'css documenta wrappers aninhados');
 echo "\n$pass passaram, $fail falharam\n";exit($fail?1:0);

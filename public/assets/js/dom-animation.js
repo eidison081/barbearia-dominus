@@ -1,4 +1,6 @@
-/* Dom Animation Engine — MOTOR ÚNICO (consolidação 17/12/2026).
+/* Dom Animation Engine — MOTOR ÚNICO + VIDA CORPORAL (17/12/2026).
+   Hierarquia real de articulações, gestos coordenados com antecipação,
+   overshoot, follow-through, assimetria e variação a cada execução.
    Grande: rig articulado 2.5D (peças em /assets/img/partes/); pequenos: crossfade.
    Fallback: se peça falhar, grande volta ao crossfade da imagem original.
    Sem interceptação nem reação dupla: um estado, um token, uma API.
@@ -160,28 +162,89 @@ function wake(){
 }
 function point(){react('apontar');}
 
-/* ===== Rig articulado do personagem grande (ex-dom-rig.js, mesmo motor) ===== */
+/* ===== Rig articulado do personagem grande — HIERARQUIA REAL (17/12/2026) =====
+   Árvore de articulações (filho herda o movimento do pai):
+     tronco ─┬─ pescoco ─ cabeca
+             ├─ braco-esq ─ antebraco-esq ─ mao-esq
+             ├─ braco-dir ─ antebraco-dir ─ mao-dir
+             ├─ coxa-esq ─ canela-esq ─ pe-esq
+             └─ coxa-dir ─ canela-dir ─ pe-dir
+   Cada junta é um wrapper inset:0 (mesma tela 298x336 das peças) com
+   transform-origin no pivô: girar o ombro carrega cotovelo e pulso.
+   Pose anima o wrapper da junta; respiração anima a imagem (camada separada).
+   Gestos coordenados: antecipação, overshoot/settle, follow-through com
+   atrasos por articulação, assimetria entre lados, curvas e tempos próprios
+   por ação e variação aleatória leve de amplitude/ritmo a cada execução.
+   Transição suave: cada gesto parte do transform atual da junta (snapshot),
+   sem corte brusco; interrupção segura pelo token do motor. */
 var PARTS=[['coxa-esq','40.9% 82.1%'],['coxa-dir','61.4% 82.1%'],['canela-esq','40.3% 89.3%'],['canela-dir','61.1% 89.3%'],['pe-esq','39.6% 94.6%'],['pe-dir','62.4% 94.6%'],['tronco','55% 83%'],['pescoco','54.7% 44%'],['braco-esq','68.7% 58.8%'],['antebraco-esq','70.5% 67.9%'],['mao-esq','71.1% 76.2%'],['braco-dir','35% 50%'],['antebraco-dir','23.5% 43.9%'],['mao-dir','19.5% 27.4%'],['cabeca','55.3% 44.6%']];
-var rigEl={},rigWrap={},rigReady=false,rigTimers=[],rigBreath=[];
+var PARENT={'pescoco':'tronco','cabeca':'pescoco','braco-esq':'tronco','antebraco-esq':'braco-esq','mao-esq':'antebraco-esq','braco-dir':'tronco','antebraco-dir':'braco-dir','mao-dir':'antebraco-dir','coxa-esq':'tronco','canela-esq':'coxa-esq','pe-esq':'canela-esq','coxa-dir':'tronco','canela-dir':'coxa-dir','pe-dir':'canela-dir'};
+var ZORD={'coxa-esq':1,'coxa-dir':1,'canela-esq':2,'canela-dir':2,'pe-esq':3,'pe-dir':3,'tronco':4,'pescoco':5,'braco-esq':6,'antebraco-esq':7,'mao-esq':8,'braco-dir':9,'antebraco-dir':10,'mao-dir':11,'cabeca':12};
+var rigEl={},rigWrap={},rigReady=false,rigTimers=[],rigBreath=[],breathDur=0,rigFrom={};
 function rigLater(fn,ms){rigTimers.push(setTimeout(fn,ms));}
+/* Snapshot do transform atual de cada junta: o próximo gesto parte daqui. */
+function rigSnapshot(){rigFrom={};
+  Object.keys(rigWrap).forEach(function(k){try{rigFrom[k]=getComputedStyle(rigWrap[k]).transform;}catch(e){}});
+  var big=document.querySelector('#dom-big');
+  if(big){try{rigFrom.__big=getComputedStyle(big).transform;}catch(e){}}}
 function rigClear(){rigTimers.forEach(clearTimeout);rigTimers=[];
-  Object.keys(rigEl).forEach(function(k){rigEl[k].getAnimations().forEach(function(a){a.cancel();});});
+  Object.keys(rigWrap).forEach(function(k){rigWrap[k].getAnimations().forEach(function(a){a.cancel();});});
   var big=document.querySelector('#dom-big');if(big)big.getAnimations().forEach(function(a){a.cancel();});}
-function rigAnim(node,frames,dur,delay,fill){if(reduced||!node)return;node.animate(frames,{duration:dur,delay:delay||0,easing:'cubic-bezier(.45,0,.35,1)',fill:fill||'backwards'});}
-/* Respiração em wrappers próprios: nunca disputa transform com a pose da peça. */
-function rigBreathe(){rigBreath.forEach(function(a){try{a.cancel();}catch(e){}});rigBreath=[];
+/* Anima uma junta partindo da pose atual (transição suave, sem corte). */
+function J(name,frames,dur,delay,easing,fill){
+  if(reduced||!rigWrap[name])return;
+  var from=rigFrom[name],f=frames;
+  if(from&&from!=='none'){
+    f=[{transform:from,offset:0}].concat(frames.map(function(fr,i){
+      var o=(fr.offset!=null)?fr.offset:(frames.length>1?i/(frames.length-1):1);
+      return {transform:fr.transform,offset:0.1+0.9*o};}));
+  }
+  rigWrap[name].animate(f,{duration:dur,delay:delay||0,
+    easing:easing||'cubic-bezier(.34,1.25,.5,1)',fill:fill||'backwards'});
+}
+function bigAnim(frames,dur,delay,easing){
+  var big=document.querySelector('#dom-big');if(reduced||!big)return;
+  var from=rigFrom.__big,f=frames;
+  if(from&&from!=='none'){
+    f=[{transform:from,offset:0}].concat(frames.map(function(fr,i){
+      var o=(fr.offset!=null)?fr.offset:(frames.length>1?i/(frames.length-1):1);
+      return {transform:fr.transform,offset:0.1+0.9*o};}));
+  }
+  big.animate(f,{duration:dur,delay:delay||0,easing:easing||'cubic-bezier(.34,1.25,.5,1)',fill:'backwards'});
+}
+/* Respiração na IMAGEM de tronco/pescoço/cabeça (atrasos em cascata):
+   nunca disputa transform com a pose, que vive nos wrappers das juntas.
+   Não reinicia se o ritmo não mudou: continuidade entre reações. */
+function rigBreathe(){
   if(reduced||!rigReady)return;
   var dur=state.pose==='dormir'?5200:3200;
-  if(rigWrap.tronco)rigBreath.push(rigWrap.tronco.animate([{transform:'scaleY(1)'},{transform:'scaleY(1.018) translateY(-1px)'},{transform:'scaleY(1)'}],{duration:dur,iterations:Infinity,easing:'ease-in-out'}));
-  if(rigWrap.cabeca)rigBreath.push(rigWrap.cabeca.animate([{transform:'rotate(0) translateY(0)'},{transform:'rotate(1.2deg) translateY(-2px)'},{transform:'rotate(0) translateY(0)'}],{duration:dur,delay:180,iterations:Infinity,easing:'ease-in-out'}));}
-/* Espreguiçar do grande ao acordar, antes do acenar. */
-function rigWake(){if(!rigReady||reduced)return;rigClear();rigBreathe();
-  var big=document.querySelector('#dom-big');
-  rigAnim(big,[{transform:'translateY(2px) scaleY(1)'},{transform:'translateY(-9px) scaleY(1.045)',offset:.55},{transform:'translateY(0) scaleY(1)'}],900);
-  rigAnim(rigEl.cabeca,[{transform:'rotate(11deg) translateY(6px)'},{transform:'rotate(-5deg) translateY(-4px)',offset:.55},{transform:'rotate(0) translateY(0)'}],900);
-  rigAnim(rigEl['antebraco-dir'],[{transform:'rotate(0)'},{transform:'rotate(-26deg)',offset:.55},{transform:'rotate(0)'}],900);
-  rigAnim(rigEl['braco-esq'],[{transform:'rotate(0)'},{transform:'rotate(24deg)',offset:.55},{transform:'rotate(0)'}],900,80);
-  rigAnim(rigEl.tronco,[{transform:'scaleY(1)'},{transform:'scaleY(1.03)',offset:.55},{transform:'scaleY(1)'}],900);}
+  if(dur===breathDur&&rigBreath.length)return;
+  breathDur=dur;
+  rigBreath.forEach(function(a){try{a.cancel();}catch(e){}});rigBreath=[];
+  var amp=state.pose==='dormir'?1.01:1.018;
+  if(rigEl.tronco)rigBreath.push(rigEl.tronco.animate([{transform:'scaleY(1)'},{transform:'scaleY('+amp+') translateY(-1px)'},{transform:'scaleY(1)'}],{duration:dur,iterations:Infinity,easing:'ease-in-out'}));
+  if(rigEl.pescoco)rigBreath.push(rigEl.pescoco.animate([{transform:'rotate(0)'},{transform:'rotate(.6deg)'},{transform:'rotate(0)'}],{duration:dur,delay:90,iterations:Infinity,easing:'ease-in-out'}));
+  if(rigEl.cabeca)rigBreath.push(rigEl.cabeca.animate([{transform:'rotate(0) translateY(0)'},{transform:'rotate(1.1deg) translateY(-2px)'},{transform:'rotate(0) translateY(0)'}],{duration:dur,delay:190,iterations:Infinity,easing:'ease-in-out'}));
+}
+/* Espreguiçar do grande ao acordar: corpo alonga, braços abrem assimétricos,
+   cabeça sai da inclinação com atraso e overshoot, joelhos destravam. */
+function rigWake(){if(!rigReady||reduced)return;rigSnapshot();rigClear();
+  var V=0.92+Math.random()*0.16;
+  bigAnim([{transform:'translateY(2px) scaleY(1)'},{transform:'translateY(4px) scaleY(.97)',offset:.22},
+           {transform:'translateY(-10px) scaleY(1.05)',offset:.6},{transform:'translateY(1px) scaleY(.99)',offset:.85},
+           {transform:'translateY(0) scaleY(1)'}],1050,0,'cubic-bezier(.45,0,.35,1)');
+  J('tronco',[{transform:'rotate(-1deg)'},{transform:'rotate(1.5deg)',offset:.6},{transform:'rotate(0)'}],1050,40);
+  J('pescoco',[{transform:'rotate(3deg)'},{transform:'rotate(-3deg)',offset:.6},{transform:'rotate(0)'}],1050,110);
+  J('cabeca',[{transform:'rotate(7deg) translateY(5px)'},{transform:'rotate(-6deg) translateY(-4px)',offset:.62},
+              {transform:'rotate(2deg)',offset:.85},{transform:'rotate(0) translateY(0)'}],1050,190);
+  J('braco-dir',[{transform:'rotate(0)'},{transform:'rotate('+(-14*V)+'deg)',offset:.6},{transform:'rotate(0)'}],1050,60);
+  J('antebraco-dir',[{transform:'rotate(0)'},{transform:'rotate('+(-20*V)+'deg)',offset:.62},{transform:'rotate(0)'}],1050,150);
+  J('mao-dir',[{transform:'rotate(0)'},{transform:'rotate(-16deg)',offset:.65},{transform:'rotate(0)'}],1050,240);
+  J('braco-esq',[{transform:'rotate(0)'},{transform:'rotate('+(18*V)+'deg)',offset:.58},{transform:'rotate(0)'}],1050,120);
+  J('antebraco-esq',[{transform:'rotate(0)'},{transform:'rotate(14deg)',offset:.62},{transform:'rotate(0)'}],1050,210);
+  J('canela-esq',[{transform:'rotate(0)'},{transform:'rotate(7deg)',offset:.3},{transform:'rotate(0)',offset:.7},{transform:'rotate(0)'}],1050,0);
+  J('canela-dir',[{transform:'rotate(0)'},{transform:'rotate(-6deg)',offset:.3},{transform:'rotate(0)',offset:.7},{transform:'rotate(0)'}],1050,50);
+}
 function initRig(){
   if(rigInited)return;rigInited=true;
   var big=document.querySelector('#dom-big');if(!big)return;
@@ -191,7 +254,15 @@ function initRig(){
   Promise.all(PARTS.map(load)).then(function(imgs){
     /* só substitui a imagem original depois que TODAS as peças carregaram */
     big.innerHTML='';big.classList.add('dom-rig');
-    PARTS.forEach(function(pt,idx){var i=imgs[idx];i.alt='';i.className='dom-part';i.style.transformOrigin=pt[1];var w=document.createElement('span');w.className='dom-part-wrap';w.style.transformOrigin=pt[1];w.appendChild(i);big.appendChild(w);rigEl[pt[0]]=i;rigWrap[pt[0]]=w;});
+    PARTS.forEach(function(pt,idx){var i=imgs[idx];i.alt='';i.className='dom-part';
+      i.style.transformOrigin=pt[1];i.style.zIndex=ZORD[pt[0]];
+      var w=document.createElement('span');w.className='dom-part-wrap';
+      w.style.transformOrigin=pt[1];w.style.zIndex=ZORD[pt[0]];
+      w.appendChild(i);rigEl[pt[0]]=i;rigWrap[pt[0]]=w;});
+    /* monta a árvore: filho dentro do wrapper do pai, mesma tela de referência */
+    PARTS.forEach(function(pt){var pai=PARENT[pt[0]];
+      if(pai&&rigWrap[pai])rigWrap[pai].appendChild(rigWrap[pt[0]]);
+      else big.appendChild(rigWrap[pt[0]]);});
     rigReady=true;rigBreathe();
     rigReact(state.pose); /* pose atual sempre, em qualquer mode */
   }).catch(function(){
@@ -200,30 +271,202 @@ function initRig(){
     if(t){targets.push(t);breathe();}
   });
 }
-function rigIdleMove(){if(!rigReady||reduced)return;var m=Math.random();
-  if(m<.4)rigAnim(rigEl.cabeca,[{transform:'rotate(0)'},{transform:'rotate(-5deg)'},{transform:'rotate(3deg)'},{transform:'rotate(0)'}],1600);
-  else if(m<.7)rigAnim(rigEl['antebraco-dir'],[{transform:'rotate(0)'},{transform:'rotate(-12deg)'},{transform:'rotate(10deg)'},{transform:'rotate(-8deg)'},{transform:'rotate(0)'}],1500);
-  else rigAnim(rigEl['braco-esq'],[{transform:'rotate(0)'},{transform:'rotate(9deg)'},{transform:'rotate(0)'}],1300);}
-function rigReact(name){if(!rigReady)return;rigClear();rigBreathe();
-  var big=document.querySelector('#dom-big');
-  if(name==='acenar'||name==='joinha'){rigAnim(rigEl['antebraco-dir'],[{transform:'rotate(0)'},{transform:'rotate(-16deg)'},{transform:'rotate(14deg)'},{transform:'rotate(-16deg)'},{transform:'rotate(14deg)'},{transform:'rotate(0)'}],1700);
-    rigAnim(rigEl['mao-dir'],[{transform:'rotate(0)'},{transform:'rotate(-18deg)'},{transform:'rotate(16deg)'},{transform:'rotate(-18deg)'},{transform:'rotate(16deg)'},{transform:'rotate(0)'}],1700,60);rigAnim(rigEl.cabeca,[{transform:'rotate(0)'},{transform:'rotate(-4deg)'},{transform:'rotate(3deg)'},{transform:'rotate(0)'}],1700,140);rigAnim(rigEl.pescoco,[{transform:'rotate(0)'},{transform:'rotate(-2deg)'},{transform:'rotate(1.5deg)'},{transform:'rotate(0)'}],1700,220);}
-  else if(name==='apontar'){rigAnim(rigEl['antebraco-esq'],[{transform:'rotate(0)'},{transform:'rotate(-30deg)'},{transform:'rotate(-26deg)'},{transform:'rotate(-30deg)'},{transform:'rotate(0)'}],2400,60);rigAnim(rigEl['mao-esq'],[{transform:'rotate(0)'},{transform:'rotate(-12deg)'},{transform:'rotate(-12deg)'},{transform:'rotate(0)'}],2400,120);rigAnim(rigEl['braco-esq'],[{transform:'rotate(0)'},{transform:'rotate(-38deg)'},{transform:'rotate(-34deg)'},{transform:'rotate(-38deg)'},{transform:'rotate(0)'}],2400);
-    rigAnim(rigEl.cabeca,[{transform:'rotate(0)'},{transform:'rotate(6deg) translateX(3px)'},{transform:'rotate(6deg) translateX(3px)'},{transform:'rotate(0)'}],2400,120);}
+/* Idle vivo: troca de apoio entre os pés, micro cabeça/ombros, nunca congelado.
+   Cada micro gesto tem atraso próprio por articulação (follow-through). */
+function rigIdleMove(){if(!rigReady||reduced)return;rigSnapshot();
+  var V=0.85+Math.random()*0.35,m=Math.random();
+  if(m<.35){ /* troca de apoio: quadril desloca, tronco compensa, cabeça atrasa */
+    var s=Math.random()<.5?-1:1;
+    bigAnim([{transform:'translateX(0)'},{transform:'translateX('+(4*s*V)+'px)',offset:.45},
+             {transform:'translateX('+(3*s*V)+'px)',offset:.75},{transform:'translateX(0)'}],2100,0,'ease-in-out');
+    J('tronco',[{transform:'rotate(0)'},{transform:'rotate('+(-2.2*s*V)+'deg)',offset:.45},{transform:'rotate(0)'}],2100,60,'ease-in-out');
+    J('coxa-esq',[{transform:'rotate(0)'},{transform:'rotate('+(2.5*s*V)+'deg)',offset:.45},{transform:'rotate(0)'}],2100,0,'ease-in-out');
+    J('coxa-dir',[{transform:'rotate(0)'},{transform:'rotate('+(-2*s*V)+'deg)',offset:.45},{transform:'rotate(0)'}],2100,90,'ease-in-out');
+    J('pescoco',[{transform:'rotate(0)'},{transform:'rotate('+(1.6*s*V)+'deg)',offset:.5},{transform:'rotate(0)'}],2100,220,'ease-in-out');
+    J('cabeca',[{transform:'rotate(0)'},{transform:'rotate('+(-3.4*s*V)+'deg)',offset:.52},{transform:'rotate('+(1*s)+'deg)',offset:.8},{transform:'rotate(0)'}],2100,340,'ease-in-out');
+    J('braco-esq',[{transform:'rotate(0)'},{transform:'rotate('+(3*s*V)+'deg)',offset:.5},{transform:'rotate(0)'}],2100,180,'ease-in-out');
+  }else if(m<.65){ /* olha pros lados: pescoço lidera, cabeça passa do ponto */
+    var s2=Math.random()<.5?-1:1;
+    J('pescoco',[{transform:'rotate(0)'},{transform:'rotate('+(2.4*s2*V)+'deg)',offset:.4},{transform:'rotate(0)'}],1900,0,'ease-in-out');
+    J('cabeca',[{transform:'rotate(0)'},{transform:'rotate('+(5.5*s2*V)+'deg)',offset:.45},
+                {transform:'rotate('+(4.2*s2*V)+'deg)',offset:.72},{transform:'rotate(0)'}],1900,150,'ease-in-out');
+    J('tronco',[{transform:'rotate(0)'},{transform:'rotate('+(1.2*s2*V)+'deg)',offset:.5},{transform:'rotate(0)'}],1900,260,'ease-in-out');
+    J('mao-dir',[{transform:'rotate(0)'},{transform:'rotate('+(-7*V)+'deg)',offset:.5},{transform:'rotate(0)'}],1900,320,'ease-in-out');
+  }else if(m<.85){ /* encolhe ombros assimétrico + antebraço mexe */
+    J('braco-dir',[{transform:'rotate(0)'},{transform:'rotate('+(-5*V)+'deg)',offset:.4},{transform:'rotate(0)'}],1600,0,'ease-in-out');
+    J('braco-esq',[{transform:'rotate(0)'},{transform:'rotate('+(4*V)+'deg)',offset:.45},{transform:'rotate(0)'}],1750,140,'ease-in-out');
+    J('antebraco-dir',[{transform:'rotate(0)'},{transform:'rotate('+(-11*V)+'deg)',offset:.45},
+                       {transform:'rotate('+(5*V)+'deg)',offset:.75},{transform:'rotate(0)'}],1600,180,'ease-in-out');
+    J('mao-dir',[{transform:'rotate(0)'},{transform:'rotate('+(-9*V)+'deg)',offset:.5},{transform:'rotate(0)'}],1600,300,'ease-in-out');
+    J('cabeca',[{transform:'rotate(0)'},{transform:'rotate('+(2.6*V)+'deg)',offset:.5},{transform:'rotate(0)'}],1600,240,'ease-in-out');
+  }else{ /* micro hop com antecipação e joelhos */
+    bigAnim([{transform:'translateY(0) scaleY(1)'},{transform:'translateY(4px) scaleY(.96)',offset:.3},
+             {transform:'translateY(-11px) scaleY(1.02)',offset:.62},{transform:'translateY(2px) scaleY(.97)',offset:.88},
+             {transform:'translateY(0) scaleY(1)'}],1150,0,'cubic-bezier(.45,0,.35,1)');
+    J('canela-esq',[{transform:'rotate(0)'},{transform:'rotate(10deg)',offset:.3},{transform:'rotate(-4deg)',offset:.62},{transform:'rotate(8deg)',offset:.88},{transform:'rotate(0)'}],1150,0);
+    J('canela-dir',[{transform:'rotate(0)'},{transform:'rotate(-9deg)',offset:.3},{transform:'rotate(4deg)',offset:.62},{transform:'rotate(-7deg)',offset:.88},{transform:'rotate(0)'}],1150,60);
+    J('braco-esq',[{transform:'rotate(0)'},{transform:'rotate(8deg)',offset:.62},{transform:'rotate(0)'}],1150,120);
+    J('cabeca',[{transform:'rotate(0)'},{transform:'rotate(-3deg)',offset:.62},{transform:'rotate(0)'}],1150,200);
+  }
+}
+function rigReact(name){if(!rigReady)return;rigSnapshot();rigClear();rigBreathe();
+  /* variação leve a cada execução: amplitude e ritmo nunca idênticos */
+  var V=0.9+Math.random()*0.2,T=0.92+Math.random()*0.16;
+  var d=function(ms){return Math.round(ms*T);};
+  if(name==='acenar'){
+    /* ombro prepara (antecipação), cotovelo acompanha, pulso oscila com
+       overshoot decrescente, tronco compensa, cabeça/pescoço atrasam */
+    J('braco-dir',[{transform:'rotate(0)'},{transform:'rotate('+(6*V)+'deg)',offset:.14},
+                   {transform:'rotate('+(-9*V)+'deg)',offset:.34},{transform:'rotate('+(-6*V)+'deg)',offset:.6},
+                   {transform:'rotate('+(-8*V)+'deg)',offset:.82},{transform:'rotate(0)'}],d(1900),0,'cubic-bezier(.4,0,.3,1)');
+    J('antebraco-dir',[{transform:'rotate(0)'},{transform:'rotate('+(8*V)+'deg)',offset:.14},
+                       {transform:'rotate('+(-17*V)+'deg)',offset:.36},{transform:'rotate('+(13*V)+'deg)',offset:.56},
+                       {transform:'rotate('+(-14*V)+'deg)',offset:.76},{transform:'rotate('+(6*V)+'deg)',offset:.9},
+                       {transform:'rotate(0)'}],d(1900),90,'cubic-bezier(.4,0,.3,1)');
+    J('mao-dir',[{transform:'rotate(0)'},{transform:'rotate('+(10*V)+'deg)',offset:.16},
+                 {transform:'rotate('+(-19*V)+'deg)',offset:.4},{transform:'rotate('+(15*V)+'deg)',offset:.6},
+                 {transform:'rotate('+(-13*V)+'deg)',offset:.8},{transform:'rotate('+(5*V)+'deg)',offset:.93},
+                 {transform:'rotate(0)'}],d(1900),190,'cubic-bezier(.4,0,.3,1)');
+    J('tronco',[{transform:'rotate(0)'},{transform:'rotate('+(1.6*V)+'deg)',offset:.2},
+                {transform:'rotate('+(-2.4*V)+'deg)',offset:.45},{transform:'rotate('+(-1.4*V)+'deg)',offset:.75},
+                {transform:'rotate(0)'}],d(1900),60,'ease-in-out');
+    J('pescoco',[{transform:'rotate(0)'},{transform:'rotate('+(-2*V)+'deg)',offset:.45},{transform:'rotate(0)'}],d(1900),240,'ease-in-out');
+    J('cabeca',[{transform:'rotate(0)'},{transform:'rotate('+(-4.5*V)+'deg)',offset:.42},
+                {transform:'rotate('+(3*V)+'deg)',offset:.68},{transform:'rotate('+(-1.5*V)+'deg)',offset:.87},
+                {transform:'rotate(0)'}],d(1900),330,'ease-in-out');
+    J('braco-esq',[{transform:'rotate(0)'},{transform:'rotate('+(5*V)+'deg)',offset:.45},{transform:'rotate(0)'}],d(1900),200,'ease-in-out');
+    J('coxa-esq',[{transform:'rotate(0)'},{transform:'rotate('+(2*V)+'deg)',offset:.45},{transform:'rotate(0)'}],d(1900),0,'ease-in-out');
+  }
+  else if(name==='joinha'){
+    /* pulo com peso: agacha, comprime, impulsiona, joelhos dobram no ar,
+       aterrissa flexionando com squash e settle; braço do joinha lidera */
+    bigAnim([{transform:'translateY(0) scaleY(1)'},{transform:'translateY(8px) scaleY(.9)',offset:.2},
+             {transform:'translateY(-34px) scaleY(1.05)',offset:.48},{transform:'translateY(-30px) scaleY(1.02)',offset:.62},
+             {transform:'translateY(3px) scaleY(.92)',offset:.82},{transform:'translateY(-3px) scaleY(1.01)',offset:.93},
+             {transform:'translateY(0) scaleY(1)'}],d(1250),0,'cubic-bezier(.45,0,.35,1)');
+    J('coxa-esq',[{transform:'rotate(0)'},{transform:'rotate('+(7*V)+'deg)',offset:.2},{transform:'rotate('+(-5*V)+'deg)',offset:.5},{transform:'rotate('+(6*V)+'deg)',offset:.82},{transform:'rotate(0)'}],d(1250),0);
+    J('coxa-dir',[{transform:'rotate(0)'},{transform:'rotate('+(-6*V)+'deg)',offset:.2},{transform:'rotate('+(5*V)+'deg)',offset:.5},{transform:'rotate('+(-5*V)+'deg)',offset:.82},{transform:'rotate(0)'}],d(1250),40);
+    J('canela-esq',[{transform:'rotate(0)'},{transform:'rotate('+(15*V)+'deg)',offset:.2},{transform:'rotate('+(-8*V)+'deg)',offset:.52},{transform:'rotate('+(13*V)+'deg)',offset:.82},{transform:'rotate(0)'}],d(1250),30);
+    J('canela-dir',[{transform:'rotate(0)'},{transform:'rotate('+(-14*V)+'deg)',offset:.2},{transform:'rotate('+(7*V)+'deg)',offset:.52},{transform:'rotate('+(-12*V)+'deg)',offset:.82},{transform:'rotate(0)'}],d(1250),80);
+    J('pe-esq',[{transform:'rotate(0)'},{transform:'rotate('+(-9*V)+'deg)',offset:.2},{transform:'rotate('+(13*V)+'deg)',offset:.55},{transform:'rotate('+(-7*V)+'deg)',offset:.82},{transform:'rotate(0)'}],d(1250),60);
+    J('pe-dir',[{transform:'rotate(0)'},{transform:'rotate('+(8*V)+'deg)',offset:.2},{transform:'rotate('+(-12*V)+'deg)',offset:.55},{transform:'rotate('+(6*V)+'deg)',offset:.82},{transform:'rotate(0)'}],d(1250),110);
+    J('braco-dir',[{transform:'rotate(0)'},{transform:'rotate('+(7*V)+'deg)',offset:.18},{transform:'rotate('+(-13*V)+'deg)',offset:.5},{transform:'rotate('+(-8*V)+'deg)',offset:.82},{transform:'rotate(0)'}],d(1250),0);
+    J('antebraco-dir',[{transform:'rotate(0)'},{transform:'rotate('+(9*V)+'deg)',offset:.18},{transform:'rotate('+(-15*V)+'deg)',offset:.52},{transform:'rotate(0)'}],d(1250),90);
+    J('mao-dir',[{transform:'rotate(0)'},{transform:'rotate('+(-12*V)+'deg)',offset:.52},{transform:'rotate('+(6*V)+'deg)',offset:.82},{transform:'rotate(0)'}],d(1250),190);
+    J('braco-esq',[{transform:'rotate(0)'},{transform:'rotate('+(-6*V)+'deg)',offset:.2},{transform:'rotate('+(16*V)+'deg)',offset:.52},{transform:'rotate(0)'}],d(1250),130);
+    J('cabeca',[{transform:'rotate(0)'},{transform:'rotate('+(4*V)+'deg)',offset:.2},{transform:'rotate('+(-5*V)+'deg)',offset:.55},{transform:'rotate('+(3*V)+'deg)',offset:.85},{transform:'rotate(0)'}],d(1250),210);
+    J('tronco',[{transform:'rotate(0)'},{transform:'rotate('+(2*V)+'deg)',offset:.2},{transform:'rotate('+(-2.5*V)+'deg)',offset:.52},{transform:'rotate(0)'}],d(1250),50);
+  }
+  else if(name==='apontar'){
+    /* tronco gira junto pras opções; ombro antecipa pra trás, cotovelo
+       estende com atraso, pulso firma, cabeça olha, peso vai pro pé */
+    bigAnim([{transform:'translateX(0)'},{transform:'translateX('+(5*V)+'px)',offset:.3},
+             {transform:'translateX('+(4*V)+'px)',offset:.7},{transform:'translateX(0)'}],d(2600),0,'ease-in-out');
+    J('tronco',[{transform:'rotate(0)'},{transform:'rotate('+(-2*V)+'deg)',offset:.14},
+                {transform:'rotate('+(4.5*V)+'deg)',offset:.34},{transform:'rotate('+(3.6*V)+'deg)',offset:.68},
+                {transform:'rotate(0)'}],d(2600),0,'cubic-bezier(.4,0,.3,1)');
+    J('braco-esq',[{transform:'rotate(0)'},{transform:'rotate('+(9*V)+'deg)',offset:.14},
+                   {transform:'rotate('+(-36*V)+'deg)',offset:.36},{transform:'rotate('+(-33*V)+'deg)',offset:.55},
+                   {transform:'rotate('+(-36*V)+'deg)',offset:.74},{transform:'rotate(0)'}],d(2600),40,'cubic-bezier(.4,0,.3,1)');
+    J('antebraco-esq',[{transform:'rotate(0)'},{transform:'rotate('+(12*V)+'deg)',offset:.16},
+                       {transform:'rotate('+(-9*V)+'deg)',offset:.4},{transform:'rotate('+(-7*V)+'deg)',offset:.7},
+                       {transform:'rotate(0)'}],d(2600),150,'cubic-bezier(.4,0,.3,1)');
+    J('mao-esq',[{transform:'rotate(0)'},{transform:'rotate('+(-8*V)+'deg)',offset:.44},
+                 {transform:'rotate('+(-5*V)+'deg)',offset:.62},{transform:'rotate('+(-8*V)+'deg)',offset:.78},
+                 {transform:'rotate(0)'}],d(2600),260,'ease-in-out');
+    J('pescoco',[{transform:'rotate(0)'},{transform:'rotate('+(2.6*V)+'deg)',offset:.38},{transform:'rotate(0)'}],d(2600),200,'ease-in-out');
+    J('cabeca',[{transform:'rotate(0)'},{transform:'rotate('+(5*V)+'deg) translateX(2px)',offset:.42},
+                {transform:'rotate('+(4*V)+'deg) translateX(2px)',offset:.72},{transform:'rotate(0)'}],d(2600),300,'ease-in-out');
+    J('coxa-dir',[{transform:'rotate(0)'},{transform:'rotate('+(-3*V)+'deg)',offset:.35},{transform:'rotate(0)'}],d(2600),0,'ease-in-out');
+    J('braco-dir',[{transform:'rotate(0)'},{transform:'rotate('+(6*V)+'deg)',offset:.4},{transform:'rotate(0)'}],d(2600),220,'ease-in-out');
+  }
   else if(name==='comemorar'){
-    rigAnim(big,[{transform:'translateY(0) scaleY(1)'},{transform:'translateY(7px) scaleY(.92)',offset:.18},{transform:'translateY(-30px) scaleY(1.05)',offset:.45},{transform:'translateY(0) scaleY(.9)',offset:.72},{transform:'translateY(-12px) scaleY(1.02)',offset:.86},{transform:'translateY(0) scaleY(1)'}],1500);
-    rigAnim(rigEl['antebraco-dir'],[{transform:'rotate(0)'},{transform:'rotate(-24deg)'},{transform:'rotate(18deg)'},{transform:'rotate(-24deg)'},{transform:'rotate(0)'}],1500);
-    rigAnim(rigEl['braco-esq'],[{transform:'rotate(0)'},{transform:'rotate(26deg)'},{transform:'rotate(-14deg)'},{transform:'rotate(26deg)'},{transform:'rotate(0)'}],1500,90);
-    rigAnim(rigEl.cabeca,[{transform:'rotate(0)'},{transform:'rotate(-7deg)'},{transform:'rotate(7deg)'},{transform:'rotate(-5deg)'},{transform:'rotate(0)'}],1500,160);
-    rigAnim(rigEl['canela-esq'],[{transform:'rotate(0)'},{transform:'rotate(16deg)',offset:.18},{transform:'rotate(-6deg)',offset:.45},{transform:'rotate(14deg)',offset:.72},{transform:'rotate(0)'}],1500);
-    rigAnim(rigEl['canela-dir'],[{transform:'rotate(0)'},{transform:'rotate(-16deg)',offset:.18},{transform:'rotate(6deg)',offset:.45},{transform:'rotate(-14deg)',offset:.72},{transform:'rotate(0)'}],1500);
-    rigAnim(rigEl['pe-esq'],[{transform:'rotate(0)'},{transform:'rotate(-12deg)',offset:.45},{transform:'rotate(8deg)',offset:.72},{transform:'rotate(0)'}],1500);
-    rigAnim(rigEl['pe-dir'],[{transform:'rotate(0)'},{transform:'rotate(12deg)',offset:.45},{transform:'rotate(-8deg)',offset:.72},{transform:'rotate(0)'}],1500);
-    rigAnim(rigEl['mao-dir'],[{transform:'rotate(0)'},{transform:'rotate(-20deg)'},{transform:'rotate(18deg)'},{transform:'rotate(0)'}],1500,60);}
-  else if(name==='pensar'){rigAnim(rigEl.cabeca,[{transform:'rotate(0)'},{transform:'rotate(8deg) translateY(3px)',offset:.3},{transform:'rotate(8deg) translateY(3px)',offset:.75},{transform:'rotate(0)'}],3200);
-    rigAnim(rigEl['braco-esq'],[{transform:'rotate(0)'},{transform:'rotate(-16deg)'},{transform:'rotate(-16deg)'},{transform:'rotate(0)'}],3200,100);}
-  else if(name==='dormir'){/* estado persistente: cabeça inclinada (forwards) + respiração lenta no wrapper */
-    rigAnim(rigEl.cabeca,[{transform:'rotate(0)'},{transform:'rotate(11deg) translateY(6px)'}],1800,0,'forwards');}
+    /* dança com peso: apoio alterna entre os pés, quadril balança, braços
+       assimétricos em fases diferentes, cabeça atrasa, joelhos marcam o ritmo */
+    bigAnim([{transform:'translate(0,0) scaleY(1)'},{transform:'translate('+(-6*V)+'px,5px) scaleY(.95)',offset:.16},
+             {transform:'translate('+(-7*V)+'px,-14px) scaleY(1.03)',offset:.34},
+             {transform:'translate('+(6*V)+'px,5px) scaleY(.95)',offset:.55},
+             {transform:'translate('+(7*V)+'px,-14px) scaleY(1.03)',offset:.73},
+             {transform:'translate(0,3px) scaleY(.97)',offset:.9},{transform:'translate(0,0) scaleY(1)'}],d(2700),0,'cubic-bezier(.45,0,.35,1)');
+    J('tronco',[{transform:'rotate(0)'},{transform:'rotate('+(-4.5*V)+'deg)',offset:.18},
+                {transform:'rotate('+(4.5*V)+'deg)',offset:.55},{transform:'rotate('+(-2*V)+'deg)',offset:.82},
+                {transform:'rotate(0)'}],d(2700),40,'ease-in-out');
+    J('braco-dir',[{transform:'rotate(0)'},{transform:'rotate('+(8*V)+'deg)',offset:.12},
+                   {transform:'rotate('+(-16*V)+'deg)',offset:.36},{transform:'rotate('+(10*V)+'deg)',offset:.58},
+                   {transform:'rotate('+(-13*V)+'deg)',offset:.78},{transform:'rotate(0)'}],d(2700),0,'cubic-bezier(.4,0,.3,1)');
+    J('antebraco-dir',[{transform:'rotate(0)'},{transform:'rotate('+(-20*V)+'deg)',offset:.38},
+                       {transform:'rotate('+(14*V)+'deg)',offset:.6},{transform:'rotate('+(-16*V)+'deg)',offset:.8},
+                       {transform:'rotate(0)'}],d(2700),120,'cubic-bezier(.4,0,.3,1)');
+    J('mao-dir',[{transform:'rotate(0)'},{transform:'rotate('+(-18*V)+'deg)',offset:.42},
+                 {transform:'rotate('+(16*V)+'deg)',offset:.64},{transform:'rotate('+(-12*V)+'deg)',offset:.84},
+                 {transform:'rotate(0)'}],d(2700),230,'cubic-bezier(.4,0,.3,1)');
+    J('braco-esq',[{transform:'rotate(0)'},{transform:'rotate('+(20*V)+'deg)',offset:.3},
+                   {transform:'rotate('+(-12*V)+'deg)',offset:.55},{transform:'rotate('+(17*V)+'deg)',offset:.8},
+                   {transform:'rotate(0)'}],d(2700),170,'cubic-bezier(.4,0,.3,1)');
+    J('antebraco-esq',[{transform:'rotate(0)'},{transform:'rotate('+(15*V)+'deg)',offset:.36},
+                       {transform:'rotate('+(-13*V)+'deg)',offset:.62},{transform:'rotate(0)'}],d(2700),290,'cubic-bezier(.4,0,.3,1)');
+    J('mao-esq',[{transform:'rotate(0)'},{transform:'rotate('+(14*V)+'deg)',offset:.42},
+                 {transform:'rotate('+(-11*V)+'deg)',offset:.68},{transform:'rotate(0)'}],d(2700),400,'cubic-bezier(.4,0,.3,1)');
+    J('pescoco',[{transform:'rotate(0)'},{transform:'rotate('+(-3*V)+'deg)',offset:.4},
+                 {transform:'rotate('+(3*V)+'deg)',offset:.72},{transform:'rotate(0)'}],d(2700),260,'ease-in-out');
+    J('cabeca',[{transform:'rotate(0)'},{transform:'rotate('+(-6*V)+'deg)',offset:.42},
+                {transform:'rotate('+(6*V)+'deg)',offset:.74},{transform:'rotate('+(-2.5*V)+'deg)',offset:.9},
+                {transform:'rotate(0)'}],d(2700),370,'ease-in-out');
+    J('coxa-esq',[{transform:'rotate(0)'},{transform:'rotate('+(6*V)+'deg)',offset:.18},
+                  {transform:'rotate('+(-4*V)+'deg)',offset:.55},{transform:'rotate('+(3*V)+'deg)',offset:.82},
+                  {transform:'rotate(0)'}],d(2700),0,'ease-in-out');
+    J('coxa-dir',[{transform:'rotate(0)'},{transform:'rotate('+(-5*V)+'deg)',offset:.18},
+                  {transform:'rotate('+(6*V)+'deg)',offset:.55},{transform:'rotate('+(-3*V)+'deg)',offset:.82},
+                  {transform:'rotate(0)'}],d(2700),70,'ease-in-out');
+    J('canela-esq',[{transform:'rotate(0)'},{transform:'rotate('+(13*V)+'deg)',offset:.18},
+                    {transform:'rotate('+(-6*V)+'deg)',offset:.38},{transform:'rotate('+(11*V)+'deg)',offset:.58},
+                    {transform:'rotate(0)'}],d(2700),30,'ease-in-out');
+    J('canela-dir',[{transform:'rotate(0)'},{transform:'rotate('+(-11*V)+'deg)',offset:.2},
+                    {transform:'rotate('+(6*V)+'deg)',offset:.58},{transform:'rotate('+(-9*V)+'deg)',offset:.78},
+                    {transform:'rotate(0)'}],d(2700),100,'ease-in-out');
+    J('pe-esq',[{transform:'rotate(0)'},{transform:'rotate('+(-8*V)+'deg)',offset:.36},
+                {transform:'rotate('+(6*V)+'deg)',offset:.58},{transform:'rotate(0)'}],d(2700),90,'ease-in-out');
+    J('pe-dir',[{transform:'rotate(0)'},{transform:'rotate('+(7*V)+'deg)',offset:.6},
+                {transform:'rotate('+(-5*V)+'deg)',offset:.8},{transform:'rotate(0)'}],d(2700),160,'ease-in-out');
+  }
+  else if(name==='pensar'){
+    /* peso num pé, tronco cede, mão sobe pro queixo, cabeça+pescoço inclinam
+       em cascata, micro acenos durante a pausa, saída com overshoot */
+    bigAnim([{transform:'translateX(0)'},{transform:'translateX('+(-4*V)+'px)',offset:.3},
+             {transform:'translateX('+(-3*V)+'px)',offset:.75},{transform:'translateX(0)'}],d(3400),0,'ease-in-out');
+    J('coxa-esq',[{transform:'rotate(0)'},{transform:'rotate('+(3.5*V)+'deg)',offset:.3},{transform:'rotate(0)'}],d(3400),0,'ease-in-out');
+    J('canela-dir',[{transform:'rotate(0)'},{transform:'rotate('+(-7*V)+'deg)',offset:.32},{transform:'rotate(0)'}],d(3400),80,'ease-in-out');
+    J('pe-dir',[{transform:'rotate(0)'},{transform:'rotate('+(6*V)+'deg)',offset:.34},{transform:'rotate(0)'}],d(3400),160,'ease-in-out');
+    J('tronco',[{transform:'rotate(0)'},{transform:'rotate('+(-2.6*V)+'deg)',offset:.3},
+                {transform:'rotate('+(-2*V)+'deg)',offset:.6},{transform:'rotate('+(-2.6*V)+'deg)',offset:.8},
+                {transform:'rotate(0)'}],d(3400),60,'ease-in-out');
+    J('braco-esq',[{transform:'rotate(0)'},{transform:'rotate('+(-11*V)+'deg)',offset:.32},
+                   {transform:'rotate('+(-9*V)+'deg)',offset:.7},{transform:'rotate(0)'}],d(3400),120,'ease-in-out');
+    J('antebraco-esq',[{transform:'rotate(0)'},{transform:'rotate('+(-30*V)+'deg)',offset:.38},
+                       {transform:'rotate('+(-27*V)+'deg)',offset:.55},{transform:'rotate('+(-30*V)+'deg)',offset:.74},
+                       {transform:'rotate(0)'}],d(3400),240,'ease-in-out');
+    J('mao-esq',[{transform:'rotate(0)'},{transform:'rotate('+(-10*V)+'deg)',offset:.42},
+                 {transform:'rotate('+(-7*V)+'deg)',offset:.62},{transform:'rotate(0)'}],d(3400),360,'ease-in-out');
+    J('pescoco',[{transform:'rotate(0)'},{transform:'rotate('+(3.4*V)+'deg)',offset:.36},
+                 {transform:'rotate('+(2.8*V)+'deg)',offset:.7},{transform:'rotate(0)'}],d(3400),300,'ease-in-out');
+    J('cabeca',[{transform:'rotate(0)'},{transform:'rotate('+(6.5*V)+'deg) translateY(3px)',offset:.4},
+                {transform:'rotate('+(5*V)+'deg) translateY(2px)',offset:.58},
+                {transform:'rotate('+(6.5*V)+'deg) translateY(3px)',offset:.78},
+                {transform:'rotate('+(-2*V)+'deg)',offset:.93},{transform:'rotate(0)'}],d(3400),420,'ease-in-out');
+    J('braco-dir',[{transform:'rotate(0)'},{transform:'rotate('+(4*V)+'deg)',offset:.4},{transform:'rotate(0)'}],d(3400),300,'ease-in-out');
+  }
+  else if(name==='dormir'){
+    /* estado persistente: corpo cede em cascata e FICA (fill forwards),
+       respiração lenta nas imagens, idle não interfere */
+    J('tronco',[{transform:'rotate(0)'},{transform:'rotate('+(-1.6*V)+'deg) translateY(2px)'}],d(1900),0,'ease-in-out','forwards');
+    J('pescoco',[{transform:'rotate(0)'},{transform:'rotate('+(3.2*V)+'deg)'}],d(1900),180,'ease-in-out','forwards');
+    J('cabeca',[{transform:'rotate(0)'},{transform:'rotate('+(7.5*V)+'deg) translateY(5px)'}],d(1900),360,'ease-in-out','forwards');
+    J('braco-dir',[{transform:'rotate(0)'},{transform:'rotate('+(5*V)+'deg)'}],d(1900),240,'ease-in-out','forwards');
+    J('antebraco-dir',[{transform:'rotate(0)'},{transform:'rotate('+(7*V)+'deg)'}],d(1900),420,'ease-in-out','forwards');
+    J('braco-esq',[{transform:'rotate(0)'},{transform:'rotate('+(-4*V)+'deg)'}],d(1900),320,'ease-in-out','forwards');
+    J('coxa-esq',[{transform:'rotate(0)'},{transform:'rotate('+(2*V)+'deg)'}],d(1900),0,'ease-in-out','forwards');
+    J('coxa-dir',[{transform:'rotate(0)'},{transform:'rotate('+(-2*V)+'deg)'}],d(1900),90,'ease-in-out','forwards');
+  }
 }
 
 window.DomAnim={react:react,point:point,wake:wake,armSleep:armSleep,state:function(){return{pose:state.pose,mode:state.mode};},init:init};
