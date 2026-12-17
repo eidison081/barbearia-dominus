@@ -4,7 +4,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Archivo:wght@400;600;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/assets/css/site.css"></head><body>
 <header class="top"><a class="logo" href="/"><span class="pole" aria-hidden="true"></span>DOMINUS<small>BARBEARIA</small></a><nav aria-label="Principal">
-<a href="/#servicos">Serviços</a><a href="/cortes">Cortes</a><a href="/loja">Loja</a><a href="/#clube">Clube</a><a href="/painel">Painel</a><a href="/teia">Teia do fluxo</a>
+<a href="/#servicos">Serviços</a><a href="/cortes">Cortes</a><a href="/loja">Loja</a><a href="/#clube">Clube</a><a href="/#fila">Fila ao vivo</a><a href="/avaliacoes">Avaliações</a><a href="/simulador">Simulador</a><a href="/tv">TV</a><a href="/painel">Painel</a><a href="/teia">Teia do fluxo</a>
 <button class="btn gold" data-open-flow>Falar com o Dom</button></nav></header><main><?php }
 function foot($cfg){ ?></main><footer><p class="foot-giant" aria-hidden="true">DOMINUS</p><p>♛ Barbearia Dominus — Rua do Estilo, 100 · Seg a Sáb, 9h às 20h</p>
 <p><a href="https://wa.me/<?=$cfg['whatsapp']?>?text=Ol%C3%A1!%20Quero%20agendar%20na%20Dominus" target="_blank" rel="noopener">WhatsApp demonstrativo</a> · Demonstração sem senha para avaliação</p></footer>

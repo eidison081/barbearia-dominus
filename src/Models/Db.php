@@ -25,7 +25,13 @@ class Db {
   CREATE TABLE IF NOT EXISTS flow_versions(id INTEGER PRIMARY KEY AUTOINCREMENT,label TEXT,snapshot TEXT,created_at TEXT);
   CREATE TABLE IF NOT EXISTS referrals(id INTEGER PRIMARY KEY AUTOINCREMENT,code TEXT,from_name TEXT,to_name TEXT,created_at TEXT);
   CREATE TABLE IF NOT EXISTS cuts(id INTEGER PRIMARY KEY,slug TEXT UNIQUE,name TEXT,descr TEXT,price REAL,duration INTEGER,maintenance TEXT,length TEXT,tags TEXT,img TEXT,popularity INTEGER DEFAULT 0);
+  CREATE TABLE IF NOT EXISTS queue_entries(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT,phone TEXT,barber_id INTEGER,service TEXT,status TEXT DEFAULT 'aguardando',created_at TEXT);
+  CREATE TABLE IF NOT EXISTS barber_blocks(id INTEGER PRIMARY KEY AUTOINCREMENT,barber_id INTEGER,date TEXT,time TEXT,reason TEXT,created_at TEXT);
   ");
+  foreach([['clients','club_points','INTEGER DEFAULT 0'],['clients','last_cut_slug','TEXT'],
+           ['ratings','photo','TEXT'],['ratings','cut_name','TEXT']] as [$t,$c,$ty]){
+   $cols=array_column($p->query("PRAGMA table_info($t)")->fetchAll(),'name');
+   if(!in_array($c,$cols)) $p->exec("ALTER TABLE $t ADD COLUMN $c $ty"); }
   if((int)$p->query('SELECT COUNT(*) FROM services')->fetchColumn()===0){
    $s=$p->prepare('INSERT INTO services VALUES(?,?,?,?,?)');
    foreach([[1,'Corte Dominus',45,40,'Degradê ou social, acabamento na navalha e finalização premium.'],[2,'Barba Ritual',35,30,'Toalha quente, navalha, óleo e balm Dominus.'],[3,'Combo Corte + Barba',70,70,'O ritual completo. Economize R$ 10.'],[4,'Pigmentação',55,50,'Cobertura natural de falhas.'],[5,'Sobrancelha',20,15,'Desenho e alinhamento.'],[6,'Corte Infantil',35,35,'Paciência e estilo para os pequenos.']] as $r)$s->execute($r);
@@ -60,7 +66,39 @@ class Db {
     [15,'jaca','Jaca (Franja Destacada)','Franja reta destacada na testa e laterais baixas. Estilo de rua premium.',45,40,'media','curto','moderno,curto','jaca.webp',69],
    ] as $r)$ct->execute($r);
   }
+  self::seedExtras($p);
   if((int)$p->query('SELECT COUNT(*) FROM flow_nodes')->fetchColumn()===0) self::seedFlow($p);
+ }
+ public static function seedExtras(PDO $p): void {
+  // Clube: pontos e corte de sempre dos clientes demo
+  $p->exec("UPDATE clients SET club_points=620,last_cut_slug='degrade' WHERE phone='81999990001'");
+  $p->exec("UPDATE clients SET club_points=260,last_cut_slug='social' WHERE phone='81999990002'");
+  $p->exec("UPDATE clients SET club_points=90,last_cut_slug='buzz-cut' WHERE phone='81999990003'");
+  if((int)$p->query('SELECT COUNT(*) FROM queue_entries')->fetchColumn()===0){
+   $q=$p->prepare('INSERT INTO queue_entries(name,phone,barber_id,service,status,created_at) VALUES(?,?,?,?,?,?)');
+   foreach([['Marcos V.','81990001111',1,'Degradê (Fade)','na-cadeira'],['Diego R.','81990002222',2,'Barba Ritual','aguardando'],
+    ['Felipe A.','81990003333',1,'Taper Fade','aguardando'],['Bruno S.','81990004444',3,'Social','aguardando']]
+    as $r)$q->execute([...$r,date('c')]); }
+  if((int)$p->query("SELECT COUNT(*) FROM ratings WHERE photo IS NOT NULL")->fetchColumn()===0){
+   $r=$p->prepare('INSERT INTO ratings(name,stars,comment,created_at,photo,cut_name) VALUES(?,?,?,?,?,?)');
+   foreach([['Carlos M.',5,'Degradê absurdo, melhor da região.','degrade.webp','Degradê (Fade)'],
+    ['Rafael T.',5,'Clube vale cada centavo.','taper-fade.webp','Taper Fade'],
+    ['André L.',5,'Social alinhado, atendimento nota mil.','social.webp','Social'],
+    ['Victor H.',4,'Pompadour ficou presença demais.','pompadour.webp','Pompadour'],
+    ['Lucas P.',5,'Buzz prático e rápido.','buzz-cut.webp','Buzz Cut'],
+    ['Gabriel S.',5,'Texturizado do jeito que pedi.','texturizado.webp','Texturizado Moderno']]
+    as $x)$r->execute([$x[0],$x[1],$x[2],date('c'),'/assets/img/cortes/'.$x[3],$x[4]]); }
+  // Histórico coerente p/ previsão e relatório (28 dias, pico sex/sáb noite)
+  if((int)$p->query("SELECT COUNT(*) FROM appointments WHERE code LIKE 'HIST-%'")->fetchColumn()===0){
+   $a=$p->prepare('INSERT INTO appointments(code,client_name,phone,service_id,barber_id,date,time,price,created_at,cut_id) VALUES(?,?,?,?,?,?,?,?,?,?)');
+   $times=['09:00','10:00','11:00','13:00','14:00','15:00','16:00','17:00','18:00','19:00'];$n=0;
+   for($d=28;$d>=1;$d--){ $date=date('Y-m-d',strtotime("-$d days"));$w=(int)date('w',strtotime($date));if($w===0)continue;
+    $qty=($w>=5)?9:($w===1?3:6);
+    for($i=0;$i<$qty;$i++){ $t=$times[($i*3+$d)%10]; if($w>=5&&$i<4)$t=$times[7+($i%3)];
+     $cut=1+(($d+$i)%15); $a->execute(['HIST-'.(++$n),'Cliente histórico','',1,1+(($d+$i)%3),$date,$t,45+(($d+$i)%4)*5,date('c'),$cut]); } } }
+  if((int)$p->query('SELECT COUNT(*) FROM barber_blocks')->fetchColumn()===0)
+   $p->prepare('INSERT INTO barber_blocks(barber_id,date,time,reason,created_at) VALUES(?,?,?,?,?)')
+     ->execute([2,date('Y-m-d',strtotime('+1 day')),'13:00','Folga programada',date('c')]);
  }
  public static function seedFlow(PDO $p): void {
   $nodes=[

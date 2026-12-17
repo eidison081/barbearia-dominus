@@ -1,7 +1,7 @@
 <?php
 putenv('DOMINUS_DB='.sys_get_temp_dir().'/dominus-test-'.getmypid().'.sqlite');
 spl_autoload_register(fn($c)=>file_exists($f=dirname(__DIR__).'/src/'.str_replace(['Dominus\\','\\'],['','/'],$c).'.php')?require $f:null);
-use Dominus\Models\Db; use Dominus\Services\Flow;
+use Dominus\Models\Db; use Dominus\Services\Flow; use Dominus\Services\Extras;
 $pass=0;$fail=0;function ok($cond,$name){global $pass,$fail;if($cond){$pass++;echo "✓ $name\n";}else{$fail++;echo "✗ $name\n";}}
 $p=Db::pdo();$f=new Flow();
 // fluxo básico + memória
@@ -14,7 +14,7 @@ $r=$f->handle($st,'quero cortar sábado de manhã','');ok(($r['state']['service_
 $r=$f->handle($r['state'],'','barber:1');ok(count($r['options'])>0,'horários livres reais');
 $time=$r['options'][0]['value'];$r=$f->handle($r['state'],'',$time);ok(str_contains($r['messages'][0],'Confere'),'confirmação com variáveis');
 $r=$f->handle($r['state'],'','confirm_yes');ok(str_contains(implode(' ',$r['messages']),'DOM-'),'agendamento com código');
-ok((int)$p->query("SELECT COUNT(*) FROM appointments WHERE status='confirmado'")->fetchColumn()===1,'agendamento persistiu');
+ok((int)$p->query("SELECT COUNT(*) FROM appointments WHERE status='confirmado' AND code NOT LIKE 'HIST-%'")->fetchColumn()===1,'agendamento persistiu');
 // choque de horário
 $st2=['name'=>'Outro','phone'=>'81977776666','step'=>'confirm','service_id'=>1,'service_name'=>'Corte Dominus','barber_id'=>1,'barber_name'=>'Rafael','date'=>$r['state']['date'],'time'=>$r['state']['time'],'when'=>'x'];
 $r2=$f->handle($st2,'','confirm_yes');ok(str_contains(implode(' ',$r2['messages']),'ocupado'),'sem choque de horário');
@@ -98,4 +98,22 @@ ok(str_contains($eng,"'canela-esq':'coxa-esq'")&&str_contains($eng,"'pe-dir':'ca
 ok(str_contains($eng,'rigSnapshot')&&str_contains($eng,'rigFrom[name]'),'transição suave a partir da pose atual');
 ok(str_contains($eng,'Math.random()*0.2')&&str_contains($eng,'rigIdleMove'),'variação aleatória + idle vivo');
 ok(str_contains($css,'hierarquia'),'css documenta wrappers aninhados');
+
+// Dominus Completo: 12 módulos (17/12/2026)
+$q=Extras::queue($p);ok(count($q)>=4&&$q[0]['position']===1&&$q[1]['eta_min']===35,'fila ao vivo posição e ETA');
+ok(str_contains($q[1]['alert'],'Falta 1'),'fila avisa falta 1');
+$r=$f->handle(['step'=>'phone'],'81999990001','');
+ok(str_contains(implode(' ',$r['messages']),'corte de sempre'),'Dom lembra corte de sempre pelo telefone');
+ok(str_contains(implode(' ',$r['messages']),'Dominus'),'Dom reconhece nível do Clube');
+ok(Extras::level(90)['name']==='Bronze'&&Extras::level(260)['name']==='Ouro'&&Extras::level(620)['name']==='Dominus','níveis Bronze/Ouro/Dominus');
+ok(Extras::dynamicPrice(50,'18:00',false)['price']==55.0,'horário nobre +10%');
+ok(Extras::dynamicPrice(50,'10:00',true)['price']==42.5,'Clube fora de pico -15%');
+$prod=Extras::recommendProduct($p,'degrade');ok($prod&&$prod['id']==2,'Dom vendedor recomenda pomada pro degradê');
+$fc=Extras::forecast($p);ok(!empty($fc['peak'])&&str_contains($fc['suggestion'],'Promoção'),'previsão de movimento com sugestão');
+$rep=Extras::report($p);ok($rep['ticket']>0&&$rep['topBarber']&&count($rep['byDay'])>0,'relatório dono ticket/top/gráfico');
+ok((int)$p->query("SELECT COUNT(*) FROM ratings WHERE photo IS NOT NULL")->fetchColumn()>=6,'galeria avaliações com foto semeada');
+$idx=file_get_contents(dirname(__DIR__).'/public/index.php');
+foreach(['/api/fila','/api/painel/mover','/api/painel/folga','/api/avaliar','/tv','/simulador','/avaliacoes','draggable','requestFullscreen','toDataURL'] as $needle)
+ ok(str_contains($idx,$needle),"rota/recurso $needle");
+ok(in_array('13:00',array_diff(['09:00','13:00'],$f->freeTimes(2,date('Y-m-d',strtotime('+1 day'))))),'folga bloqueia horário no fluxo');
 echo "\n$pass passaram, $fail falharam\n";exit($fail?1:0);

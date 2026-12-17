@@ -305,3 +305,25 @@ footer{border-top:3px solid var(--gold);padding:2rem 1.2rem 6.5rem;text-align:ce
 /* sem will-change: 15 wrappers aninhados promovidos a camadas próprias
    geram tiles obsoletos/fantasma em algumas GPUs durante o giro */
 #dom-big .dom-part-wrap{position:absolute;inset:0;display:block;pointer-events:none}
+
+/* Dominus Completo: fila, níveis, galeria, agenda, TV, simulador */
+.queue-grid,.levels-grid,.gallery-grid,.agenda-grid,.sim-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:1rem}
+.queue-row{display:flex;gap:.6rem;align-items:center;justify-content:space-between;background:#171106;border:1px solid #3a2a10;border-radius:12px;padding:.65rem .8rem;margin:.45rem 0}
+.queue-row.mine{border-color:#f3c94f;box-shadow:0 0 18px rgba(243,201,79,.35)}
+.queue-alert{color:#f3c94f}
+.progress{background:#241a0e;border-radius:99px;height:14px;overflow:hidden}
+.progress span{display:block;height:100%;background:linear-gradient(90deg,#d4a72c,#f3c94f);border-radius:99px}
+.gallery-card{margin:0;background:#171106;border:1px solid #3a2a10;border-radius:16px;overflow:hidden}
+.gallery-card img{width:100%;height:240px;object-fit:cover;display:block}
+.gallery-card figcaption{padding:.8rem}
+.slot{display:flex;gap:.6rem;align-items:center;border-top:1px dashed #3a2a10;padding:.45rem 0;min-height:44px}
+.slot>span:first-child{font-weight:800;color:#f3c94f;min-width:52px}
+.appt{background:linear-gradient(90deg,#d4a72c,#f3c94f);color:#171106;font-weight:700;border-radius:10px;padding:.45rem .6rem;cursor:grab}
+.heat{display:inline-block;background:#d4a72c;color:#171106;font-weight:800;border-radius:8px;padding:.2rem .55rem;min-width:34px;text-align:center}
+.tv-screen{min-height:80vh;padding:2rem}
+.tv-grid{display:grid;grid-template-columns:1.4fr 1fr;gap:1rem}
+.tv-next{font-family:Oswald,sans-serif;font-size:clamp(1.8rem,5vw,3.4rem);color:#f3c94f}
+.tv-promo{display:flex;flex-direction:column;justify-content:center;font-size:1.25rem}
+#sim-canvas{width:100%;max-width:440px;height:auto;border-radius:16px}
+#rev-chart{width:100%;height:auto;background:#171106;border-radius:16px}
+@media(max-width:760px){.tv-grid{grid-template-columns:1fr}.queue-row{flex-wrap:wrap}}
