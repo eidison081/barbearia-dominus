@@ -12,7 +12,7 @@
 var POSES=['acenar','apontar','comemorar','joinha','pensar','dormir'];
 var reduced=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
 var state={pose:'acenar',mode:'idle',token:0};
-var targets=[],idleTimer=null,sleepTimer=null,breathAnims=[];
+var targets=[],idleTimer=null,sleepTimer=null,breathAnims=[],inited=false,rigInited=false;
 function srcFor(t,p){return t.big?'/assets/img/dom-'+p+'-livre.png':'/assets/img/dom-'+p+'.webp';}
 function preload(){POSES.forEach(function(p){['-livre.png','.webp'].forEach(function(s){var i=new Image();i.src='/assets/img/dom-'+p+s;});});}
 /* Palco: .dom-stage (respiração) > .dom-body (movimento) > 2 camadas (crossfade).
@@ -29,6 +29,7 @@ function stage(img,big){
   return {img:img,over:over,wrap:wrap,body:body,big:!!big,fade:null,bodyAnim:null,shown:'acenar'};
 }
 function init(){
+  if(inited)return;inited=true;
   targets=[stage(document.querySelector('#dom-fab-img'),false),
            stage(document.querySelector('#chat-dom'),false)].filter(Boolean);
   preload();breathe();scheduleIdle();initRig();
@@ -154,22 +155,35 @@ function armSleep(){clearTimeout(sleepTimer);sleepTimer=setTimeout(function(){re
 function wake(){
   if(state.pose!=='dormir'){armSleep();return;}
   var token=++state.token;state.mode='react';clearTimeout(idleTimer);
+  rigWake();
   move('acordar',token,function(){if(token===state.token)react('acenar');});
 }
 function point(){react('apontar');}
 
 /* ===== Rig articulado do personagem grande (ex-dom-rig.js, mesmo motor) ===== */
 var PARTS=[['perna-esq','41.9% 81.8%'],['perna-dir','60.3% 81.8%'],['tronco','55% 83%'],['braco-esq','68.7% 58.8%'],['antebraco-dir','23.5% 43.9%'],['cabeca','55.3% 44.6%']];
-var rigEl={},rigReady=false,rigTimers=[];
+var rigEl={},rigWrap={},rigReady=false,rigTimers=[],rigBreath=[];
 function rigLater(fn,ms){rigTimers.push(setTimeout(fn,ms));}
 function rigClear(){rigTimers.forEach(clearTimeout);rigTimers=[];
   Object.keys(rigEl).forEach(function(k){rigEl[k].getAnimations().forEach(function(a){a.cancel();});});
   var big=document.querySelector('#dom-big');if(big)big.getAnimations().forEach(function(a){a.cancel();});}
 function rigAnim(node,frames,dur,delay,fill){if(reduced||!node)return;node.animate(frames,{duration:dur,delay:delay||0,easing:'cubic-bezier(.45,0,.35,1)',fill:fill||'backwards'});}
-function rigBreathe(){if(reduced||!rigReady)return;
-  rigEl.tronco.animate([{transform:'scaleY(1)'},{transform:'scaleY(1.018) translateY(-1px)'},{transform:'scaleY(1)'}],{duration:state.pose==='dormir'?5200:3200,iterations:Infinity,easing:'ease-in-out'});
-  rigEl.cabeca.animate([{transform:'rotate(0) translateY(0)'},{transform:'rotate(1.2deg) translateY(-2px)'},{transform:'rotate(0) translateY(0)'}],{duration:state.pose==='dormir'?5200:3200,delay:180,iterations:Infinity,easing:'ease-in-out'});}
+/* Respiração em wrappers próprios: nunca disputa transform com a pose da peça. */
+function rigBreathe(){rigBreath.forEach(function(a){try{a.cancel();}catch(e){}});rigBreath=[];
+  if(reduced||!rigReady)return;
+  var dur=state.pose==='dormir'?5200:3200;
+  if(rigWrap.tronco)rigBreath.push(rigWrap.tronco.animate([{transform:'scaleY(1)'},{transform:'scaleY(1.018) translateY(-1px)'},{transform:'scaleY(1)'}],{duration:dur,iterations:Infinity,easing:'ease-in-out'}));
+  if(rigWrap.cabeca)rigBreath.push(rigWrap.cabeca.animate([{transform:'rotate(0) translateY(0)'},{transform:'rotate(1.2deg) translateY(-2px)'},{transform:'rotate(0) translateY(0)'}],{duration:dur,delay:180,iterations:Infinity,easing:'ease-in-out'}));}
+/* Espreguiçar do grande ao acordar, antes do acenar. */
+function rigWake(){if(!rigReady||reduced)return;rigClear();rigBreathe();
+  var big=document.querySelector('#dom-big');
+  rigAnim(big,[{transform:'translateY(2px) scaleY(1)'},{transform:'translateY(-9px) scaleY(1.045)',offset:.55},{transform:'translateY(0) scaleY(1)'}],900);
+  rigAnim(rigEl.cabeca,[{transform:'rotate(11deg) translateY(6px)'},{transform:'rotate(-5deg) translateY(-4px)',offset:.55},{transform:'rotate(0) translateY(0)'}],900);
+  rigAnim(rigEl['antebraco-dir'],[{transform:'rotate(0)'},{transform:'rotate(-26deg)',offset:.55},{transform:'rotate(0)'}],900);
+  rigAnim(rigEl['braco-esq'],[{transform:'rotate(0)'},{transform:'rotate(24deg)',offset:.55},{transform:'rotate(0)'}],900,80);
+  rigAnim(rigEl.tronco,[{transform:'scaleY(1)'},{transform:'scaleY(1.03)',offset:.55},{transform:'scaleY(1)'}],900);}
 function initRig(){
+  if(rigInited)return;rigInited=true;
   var big=document.querySelector('#dom-big');if(!big)return;
   var load=function(pt){return new Promise(function(res,rej){var i=new Image();
     i.onload=function(){(i.decode?i.decode():Promise.resolve()).then(function(){res(i);},function(){res(i);});};
@@ -177,9 +191,9 @@ function initRig(){
   Promise.all(PARTS.map(load)).then(function(imgs){
     /* só substitui a imagem original depois que TODAS as peças carregaram */
     big.innerHTML='';big.classList.add('dom-rig');
-    PARTS.forEach(function(pt,idx){var i=imgs[idx];i.alt='';i.className='dom-part';i.style.transformOrigin=pt[1];big.appendChild(i);rigEl[pt[0]]=i;});
+    PARTS.forEach(function(pt,idx){var i=imgs[idx];i.alt='';i.className='dom-part';i.style.transformOrigin=pt[1];var w=document.createElement('span');w.className='dom-part-wrap';w.style.transformOrigin=pt[1];w.appendChild(i);big.appendChild(w);rigEl[pt[0]]=i;rigWrap[pt[0]]=w;});
     rigReady=true;rigBreathe();
-    if(state.mode==='react')rigReact(state.pose);
+    rigReact(state.pose); /* pose atual sempre, em qualquer mode */
   }).catch(function(){
     /* fallback: grande entra no crossfade com a imagem original, sem tocar nas peças */
     var t=stage(document.querySelector('#dom-big-img'),true);
@@ -205,8 +219,8 @@ function rigReact(name){if(!rigReady)return;rigClear();rigBreathe();
     rigAnim(rigEl['perna-dir'],[{transform:'rotate(0)'},{transform:'rotate(-7deg)'},{transform:'rotate(0)'}],1500);}
   else if(name==='pensar'){rigAnim(rigEl.cabeca,[{transform:'rotate(0)'},{transform:'rotate(8deg) translateY(3px)',offset:.3},{transform:'rotate(8deg) translateY(3px)',offset:.75},{transform:'rotate(0)'}],3200);
     rigAnim(rigEl['braco-esq'],[{transform:'rotate(0)'},{transform:'rotate(-16deg)'},{transform:'rotate(-16deg)'},{transform:'rotate(0)'}],3200,100);}
-  else if(name==='dormir'){rigAnim(rigEl.cabeca,[{transform:'rotate(0)'},{transform:'rotate(11deg) translateY(6px)'}],1800,0,'forwards');
-    rigAnim(rigEl.tronco,[{transform:'scaleY(1)'},{transform:'scaleY(1.012)'}],2600);}
+  else if(name==='dormir'){/* estado persistente: cabeça inclinada (forwards) + respiração lenta no wrapper */
+    rigAnim(rigEl.cabeca,[{transform:'rotate(0)'},{transform:'rotate(11deg) translateY(6px)'}],1800,0,'forwards');}
 }
 
 window.DomAnim={react:react,point:point,wake:wake,armSleep:armSleep,state:function(){return{pose:state.pose,mode:state.mode};},init:init};
