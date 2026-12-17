@@ -273,7 +273,8 @@ footer{border-top:3px solid var(--gold);padding:2rem 1.2rem 6.5rem;text-align:ce
 
 /* Dom livre ao lado do chat, sem quadrado, reagindo com o corpo */
 #dom-big{position:fixed;right:448px;bottom:52px;z-index:90;width:155px;margin:0;cursor:pointer;transform-origin:50% 100%}
-#dom-big img{width:155px;height:auto;object-fit:contain;filter:drop-shadow(0 16px 18px rgba(0,0,0,.55));transform-origin:50% 100%}
+#dom-big img{width:155px;height:auto;object-fit:contain;filter:none;transform-origin:50% 100%}
+#dom-big.dom-rig{filter:drop-shadow(0 16px 18px rgba(0,0,0,.55))}
 #dom-big[hidden]{display:none}
 @media(max-width:900px){#dom-big{right:auto;left:2px;bottom:70px;width:130px}#dom-big img{width:130px}}
 @media(max-width:560px){#dom-big{display:none}}
