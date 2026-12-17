@@ -55,11 +55,11 @@ a{color:var(--gold2)}img{max-width:100%;display:block}
 .hero-stats div:first-child{border-left:0}
 .hero-stats b{font-family:Oswald,sans-serif;font-size:1.5rem;color:var(--gold2);display:block;line-height:1}
 .hero-stats span{font-size:.8rem;color:var(--mut);text-transform:uppercase;letter-spacing:.12em}
-.hero-dom{position:absolute;z-index:4;right:clamp(.6rem,4vw,4.5rem);bottom:118px;width:clamp(150px,19vw,250px);
+.hero-dom{position:absolute;z-index:4;right:clamp(.4rem,1.6vw,1.6rem);bottom:104px;width:clamp(104px,11vw,158px);
  background:none;border:0;cursor:pointer;padding:0;animation:dom-float 3.4s ease-in-out infinite}
-.hero-dom img{width:100%;border-radius:46% 46% 18px 18px/38% 38% 18px 18px;border:3px solid var(--gold2);
- box-shadow:0 26px 50px rgba(0,0,0,.7),0 0 0 6px rgba(212,167,44,.18);object-fit:cover;aspect-ratio:.89}
-.dom-tag{position:absolute;left:-58%;top:16%;background:var(--gold2);color:var(--ink);font-family:Oswald,sans-serif;font-weight:700;
+.hero-dom img{width:100%;height:auto;display:block;border:0;border-radius:0;box-shadow:none;background:none;
+ object-fit:contain;filter:drop-shadow(0 14px 18px rgba(0,0,0,.55))}
+.dom-tag{position:absolute;left:-72%;top:14%;background:var(--gold2);color:var(--ink);font-family:Oswald,sans-serif;font-weight:700;
  text-transform:uppercase;letter-spacing:.05em;padding:.55rem .8rem;border-radius:4px;transform:rotate(-5deg);
  box-shadow:5px 5px 0 #000;text-align:left;line-height:1.15}
 .dom-tag small{display:block;font-family:Archivo,sans-serif;font-weight:600;text-transform:none;letter-spacing:0;font-size:.72rem}
@@ -220,7 +220,7 @@ footer{border-top:3px solid var(--gold);padding:2rem 1.2rem 6.5rem;text-align:ce
  .teia-wrap{grid-template-columns:1fr}
  .top nav a{display:none}
  .hero{min-height:calc(100svh - 54px)}
- .hero-dom{bottom:auto;top:118px;width:108px;right:.7rem}
+ .hero-dom{bottom:auto;top:104px;width:82px;right:.4rem}
  .dom-tag{left:auto;right:88%;top:30%;font-size:.72rem;white-space:nowrap}
  .kicker{font-size:.66rem;letter-spacing:.2em;gap:.6rem}
  .logo small{display:none}
