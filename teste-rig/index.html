@@ -1,0 +1,83 @@
+<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Teste isolado do rig Dom — rastro/contorno duplicado</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,sans-serif;background:#111;color:#eee}
+header{padding:14px 18px}h1{font-size:19px;margin:0 0 4px}p{margin:0;color:#bbb;font-size:13px}
+.controls{display:flex;flex-wrap:wrap;gap:8px;padding:0 18px 14px}
+button{padding:9px 14px;border-radius:8px;border:1px solid #555;background:#222;color:#eee;cursor:pointer;font-size:14px}
+button:hover{background:#333}button.on{background:#b8860b;color:#111;border-color:#b8860b}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;padding:0 10px 16px}
+@media(max-width:800px){.grid{grid-template-columns:1fr}}
+.card{border:2px solid #444;border-radius:12px;overflow:hidden}
+.card h2{font-size:15px;margin:0;padding:10px 12px;background:#1c1c1c}
+.card h2 small{display:block;font-weight:normal;color:#aaa;font-size:12px;margin-top:2px}
+.stage{position:relative;height:430px;display:flex;align-items:flex-end;justify-content:center;overflow:hidden}
+body[data-bg=dourado] .stage{background:linear-gradient(160deg,#f2c14e,#c8912a)}
+body[data-bg=escuro] .stage{background:#141414}
+body[data-bg=claro] .stage{background:#f4f1ea}
+.rig{position:relative;width:230px;aspect-ratio:597/672;margin-bottom:26px;transform-origin:50% 100%}
+/* 1) ORIGINAL — igual produção: isolation + elipse de sombra ::after */
+.rig.original{isolation:isolate}
+.rig.original::after{content:'';position:absolute;left:12%;right:12%;bottom:-4%;height:7%;z-index:-1;background:radial-gradient(ellipse at center,rgba(0,0,0,.55),rgba(0,0,0,0) 70%);pointer-events:none}
+/* 3) SIMPLIFICADA — sem filter, sem sombra, sem isolation, sem will-change */
+.rig.simples{filter:none;isolation:auto}
+.rig.simples::after{content:none}
+.dom-part{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none;filter:none}
+.dom-part-wrap{position:absolute;inset:0;display:block;pointer-events:none}
+footer{padding:0 18px 20px;color:#bbb;font-size:13px;line-height:1.55}
+</style></head>
+<body data-bg="dourado">
+<header><h1>Teste isolado do rig Dom</h1>
+<p>Mesmos 15 PNGs, hierarquia, pivôs e movimentos nos três. Olhe mão e cabeça em movimento: em qual some o contorno duplicado?</p></header>
+<div class="controls">
+<button data-move="cabeca">Cabeça</button>
+<button data-move="maos">Mãos</button>
+<button data-move="bracos">Braços (aceno)</button>
+<button data-move="pernas">Pernas</button>
+<button data-move="completo">Movimento completo (aceno + pulo)</button>
+<button id="breath" class="on">Respiração: ligada</button>
+<button data-bg="dourado">Fundo dourado</button>
+<button data-bg="escuro">Fundo escuro</button>
+<button data-bg="claro">Fundo claro</button>
+</div>
+<div class="grid">
+<section class="card"><h2>1 · Rig original<small>Produção atual: respiração nas imagens + elipse de sombra + isolation</small></h2><div class="stage"><div class="rig original" id="rig1"></div></div></section>
+<section class="card"><h2>2 · Sem respiração<small>Igual ao original, mas imagens internas paradas (só wrappers mexem)</small></h2><div class="stage"><div class="rig original" id="rig2"></div></div></section>
+<section class="card"><h2>3 · Composição simplificada<small>Sem filter, sombra, isolation, will-change ou camada GPU forçada (respiração ligada)</small></h2><div class="stage"><div class="rig simples" id="rig3"></div></div></section>
+</div>
+<footer><b>Como ler:</b> fantasma só no 1 e no 3 → respiração nas imagens. Só no 1 e no 2 → sombra/isolation/composição. Nos três → peças/pivôs ou GPU do aparelho. Em nenhum → rastro vinha do contexto da página do site (chat/fundo), não do rig.</footer>
+<script>
+var SRC={"coxa-esq": "../public/assets/img/partes/coxa-esq.png", "coxa-dir": "../public/assets/img/partes/coxa-dir.png", "canela-esq": "../public/assets/img/partes/canela-esq.png", "canela-dir": "../public/assets/img/partes/canela-dir.png", "pe-esq": "../public/assets/img/partes/pe-esq.png", "pe-dir": "../public/assets/img/partes/pe-dir.png", "tronco": "../public/assets/img/partes/tronco.png", "pescoco": "../public/assets/img/partes/pescoco.png", "braco-esq": "../public/assets/img/partes/braco-esq.png", "antebraco-esq": "../public/assets/img/partes/antebraco-esq.png", "mao-esq": "../public/assets/img/partes/mao-esq.png", "braco-dir": "../public/assets/img/partes/braco-dir.png", "antebraco-dir": "../public/assets/img/partes/antebraco-dir.png", "mao-dir": "../public/assets/img/partes/mao-dir.png", "cabeca": "../public/assets/img/partes/cabeca.png"};
+var PARTS=[['coxa-esq','40.9% 82.1%'],['coxa-dir','61.4% 82.1%'],['canela-esq','40.3% 89.3%'],['canela-dir','61.1% 89.3%'],['pe-esq','39.6% 94.6%'],['pe-dir','62.4% 94.6%'],['tronco','55% 83%'],['pescoco','54.7% 44%'],['braco-esq','68.7% 58.8%'],['antebraco-esq','70.5% 67.9%'],['mao-esq','71.1% 76.2%'],['braco-dir','35% 50%'],['antebraco-dir','23.5% 43.9%'],['mao-dir','19.5% 27.4%'],['cabeca','55.3% 44.6%']];
+var PARENT={'pescoco':'tronco','cabeca':'pescoco','braco-esq':'tronco','antebraco-esq':'braco-esq','mao-esq':'antebraco-esq','braco-dir':'tronco','antebraco-dir':'braco-dir','mao-dir':'antebraco-dir','coxa-esq':'tronco','canela-esq':'coxa-esq','pe-esq':'canela-esq','coxa-dir':'tronco','canela-dir':'coxa-dir','pe-dir':'canela-dir'};
+var ZORD={'coxa-esq':1,'coxa-dir':1,'canela-esq':2,'canela-dir':2,'pe-esq':3,'pe-dir':3,'tronco':4,'pescoco':5,'braco-esq':6,'antebraco-esq':7,'mao-esq':8,'braco-dir':9,'antebraco-dir':10,'mao-dir':11,'cabeca':12};
+function build(el,breathes){var wrap={},img={},breath=[];
+ PARTS.forEach(function(pt){var i=document.createElement('img');i.src=SRC[pt[0]];i.alt='';i.className='dom-part';
+  i.style.transformOrigin=pt[1];i.style.zIndex=ZORD[pt[0]];
+  var w=document.createElement('span');w.className='dom-part-wrap';w.style.transformOrigin=pt[1];w.style.zIndex=ZORD[pt[0]];
+  w.appendChild(i);wrap[pt[0]]=w;img[pt[0]]=i;});
+ PARTS.forEach(function(pt){var p=PARENT[pt[0]];(p&&wrap[p]?wrap[p]:el).appendChild(wrap[pt[0]]);});
+ function setBreath(on){breath.forEach(function(a){a.cancel();});breath=[];
+  if(!on||!breathes)return;
+  breath.push(img.tronco.animate([{transform:'scaleY(1)'},{transform:'scaleY(1.018) translateY(-1px)'},{transform:'scaleY(1)'}],{duration:3200,iterations:Infinity,easing:'ease-in-out'}));
+  breath.push(img.pescoco.animate([{transform:'rotate(0)'},{transform:'rotate(.6deg)'},{transform:'rotate(0)'}],{duration:3200,delay:90,iterations:Infinity,easing:'ease-in-out'}));
+  breath.push(img.cabeca.animate([{transform:'rotate(0) translateY(0)'},{transform:'rotate(1.1deg) translateY(-2px)'},{transform:'rotate(0) translateY(0)'}],{duration:3200,delay:190,iterations:Infinity,easing:'ease-in-out'}));}
+ setBreath(true);
+ return{el:el,wrap:wrap,setBreath:setBreath,
+  clear:function(){Object.keys(wrap).forEach(function(k){wrap[k].getAnimations().forEach(function(a){a.cancel();});});el.getAnimations().forEach(function(a){a.cancel();});},
+  J:function(n,frames,dur,delay){var a=wrap[n].animate(frames,{duration:dur,delay:delay||0,easing:'cubic-bezier(.4,0,.3,1)',fill:'backwards'});a.onfinish=function(){a.cancel();};},
+  big:function(frames,dur){var a=el.animate(frames,{duration:dur,easing:'cubic-bezier(.45,0,.35,1)',fill:'backwards'});a.onfinish=function(){a.cancel();};}};}
+var rigs=[build(document.getElementById('rig1'),true),build(document.getElementById('rig2'),false),build(document.getElementById('rig3'),true)];
+function R(deg){return{transform:'rotate('+deg+'deg)'};}
+var MOVES={
+ cabeca:function(r){r.J('pescoco',[R(0),R(-4),R(4),R(0)],1600,0);r.J('cabeca',[R(0),R(-9),R(8),R(-4),R(0)],1600,140);r.J('tronco',[R(0),R(1.6),R(-1.4),R(0)],1600,240);},
+ maos:function(r){r.J('mao-dir',[R(0),R(-24),R(20),R(-18),R(0)],1500,0);r.J('mao-esq',[R(0),R(18),R(-14),R(10),R(0)],1500,120);r.J('antebraco-dir',[R(0),R(-10),R(8),R(0)],1500,60);},
+ bracos:function(r){r.J('braco-dir',[R(0),R(6),R(-9),R(-6),R(-8),R(0)],1900,0);r.J('antebraco-dir',[R(0),R(8),R(-17),R(13),R(-14),R(0)],1900,90);r.J('mao-dir',[R(0),R(10),R(-19),R(15),R(-13),R(0)],1900,190);r.J('braco-esq',[R(0),R(5),R(-4),R(0)],1900,200);r.J('cabeca',[R(0),R(-4.5),R(3),R(0)],1900,330);},
+ pernas:function(r){r.J('coxa-esq',[R(0),R(7),R(-5),R(0)],1400,0);r.J('canela-esq',[R(0),R(14),R(-6),R(0)],1400,80);r.J('pe-esq',[R(0),R(-10),R(6),R(0)],1400,160);r.J('coxa-dir',[R(0),R(-6),R(5),R(0)],1400,140);r.J('canela-dir',[R(0),R(-12),R(7),R(0)],1400,220);r.J('pe-dir',[R(0),R(9),R(-5),R(0)],1400,300);},
+ completo:function(r){MOVES.bracos(r);setTimeout(function(){r.clear();r.big([{transform:'translateY(0) scaleY(1)'},{transform:'translateY(8px) scaleY(.9)',offset:.2},{transform:'translateY(-34px) scaleY(1.05)',offset:.48},{transform:'translateY(3px) scaleY(.92)',offset:.82},{transform:'translateY(0) scaleY(1)'}],1300);MOVES.pernas(r);MOVES.cabeca(r);},1950);}};
+document.querySelectorAll('[data-move]').forEach(function(b){b.onclick=function(){rigs.forEach(function(r){r.clear();MOVES[b.dataset.move](r);});};});
+document.querySelectorAll('[data-bg]').forEach(function(b){b.onclick=function(){document.body.dataset.bg=b.dataset.bg;};});
+var breathOn=true,bb=document.getElementById('breath');
+bb.onclick=function(){breathOn=!breathOn;bb.textContent='Respiração: '+(breathOn?'ligada':'desligada');bb.classList.toggle('on',breathOn);rigs.forEach(function(r){r.setBreath(breathOn);});};
+</script></body></html>
