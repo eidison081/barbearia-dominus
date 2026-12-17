@@ -76,4 +76,14 @@ ok(str_starts_with($r['options'][0]['value'],'cut:'),'recomendação agenda dire
 // menu tem catálogo e quiz
 $vals=array_column($f->opts('menu'),'value');
 ok(in_array('cortes',$vals)&&in_array('quiz',$vals),'menu com catálogo e quiz');
+// motor de animação do Dom
+$eng=file_get_contents(dirname(__DIR__).'/public/assets/js/dom-animation.js');
+$chat=file_get_contents(dirname(__DIR__).'/public/assets/js/chat.js');
+$css=file_get_contents(dirname(__DIR__).'/public/assets/css/site.css');
+$lay=file_get_contents(dirname(__DIR__).'/views/layout.php');
+ok(str_contains($eng,'window.DomAnim')&&str_contains($eng,'prefers-reduced-motion'),'motor único com reduced-motion');
+ok(str_contains($chat,'DomAnim.react')&&!str_contains($chat,'pose-anim'),'chat só pede reação ao motor');
+ok(!str_contains($css,'dom-alive')&&!str_contains($css,'pose-anim')&&!str_contains($css,'react-'),'css sem animações conflitantes');
+ok(str_contains($lay,'dom-animation.js')&&str_contains($lay,'chat.js'),'layout inclui motor+chat inline');
+ok(str_contains($eng,'dom-big-img')&&str_contains($eng,'chat-dom')&&str_contains($eng,'dom-fab-img'),'três apresentações sincronizadas');
 echo "\n$pass passaram, $fail falharam\n";exit($fail?1:0);
