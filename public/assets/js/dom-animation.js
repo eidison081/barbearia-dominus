@@ -161,7 +161,7 @@ function wake(){
 function point(){react('apontar');}
 
 /* ===== Rig articulado do personagem grande (ex-dom-rig.js, mesmo motor) ===== */
-var PARTS=[['perna-esq','41.9% 81.8%'],['perna-dir','60.3% 81.8%'],['tronco','55% 83%'],['braco-esq','68.7% 58.8%'],['antebraco-dir','23.5% 43.9%'],['cabeca','55.3% 44.6%']];
+var PARTS=[['coxa-esq','40.9% 82.1%'],['coxa-dir','61.4% 82.1%'],['canela-esq','40.3% 89.3%'],['canela-dir','61.1% 89.3%'],['pe-esq','39.6% 94.6%'],['pe-dir','62.4% 94.6%'],['tronco','55% 83%'],['pescoco','54.7% 44%'],['braco-esq','68.7% 58.8%'],['antebraco-esq','70.5% 67.9%'],['mao-esq','71.1% 76.2%'],['braco-dir','35% 50%'],['antebraco-dir','23.5% 43.9%'],['mao-dir','19.5% 27.4%'],['cabeca','55.3% 44.6%']];
 var rigEl={},rigWrap={},rigReady=false,rigTimers=[],rigBreath=[];
 function rigLater(fn,ms){rigTimers.push(setTimeout(fn,ms));}
 function rigClear(){rigTimers.forEach(clearTimeout);rigTimers=[];
@@ -207,16 +207,19 @@ function rigIdleMove(){if(!rigReady||reduced)return;var m=Math.random();
 function rigReact(name){if(!rigReady)return;rigClear();rigBreathe();
   var big=document.querySelector('#dom-big');
   if(name==='acenar'||name==='joinha'){rigAnim(rigEl['antebraco-dir'],[{transform:'rotate(0)'},{transform:'rotate(-16deg)'},{transform:'rotate(14deg)'},{transform:'rotate(-16deg)'},{transform:'rotate(14deg)'},{transform:'rotate(0)'}],1700);
-    rigAnim(rigEl.cabeca,[{transform:'rotate(0)'},{transform:'rotate(-4deg)'},{transform:'rotate(3deg)'},{transform:'rotate(0)'}],1700,140);}
-  else if(name==='apontar'){rigAnim(rigEl['braco-esq'],[{transform:'rotate(0)'},{transform:'rotate(-38deg)'},{transform:'rotate(-34deg)'},{transform:'rotate(-38deg)'},{transform:'rotate(0)'}],2400);
+    rigAnim(rigEl['mao-dir'],[{transform:'rotate(0)'},{transform:'rotate(-18deg)'},{transform:'rotate(16deg)'},{transform:'rotate(-18deg)'},{transform:'rotate(16deg)'},{transform:'rotate(0)'}],1700,60);rigAnim(rigEl.cabeca,[{transform:'rotate(0)'},{transform:'rotate(-4deg)'},{transform:'rotate(3deg)'},{transform:'rotate(0)'}],1700,140);rigAnim(rigEl.pescoco,[{transform:'rotate(0)'},{transform:'rotate(-2deg)'},{transform:'rotate(1.5deg)'},{transform:'rotate(0)'}],1700,220);}
+  else if(name==='apontar'){rigAnim(rigEl['antebraco-esq'],[{transform:'rotate(0)'},{transform:'rotate(-30deg)'},{transform:'rotate(-26deg)'},{transform:'rotate(-30deg)'},{transform:'rotate(0)'}],2400,60);rigAnim(rigEl['mao-esq'],[{transform:'rotate(0)'},{transform:'rotate(-12deg)'},{transform:'rotate(-12deg)'},{transform:'rotate(0)'}],2400,120);rigAnim(rigEl['braco-esq'],[{transform:'rotate(0)'},{transform:'rotate(-38deg)'},{transform:'rotate(-34deg)'},{transform:'rotate(-38deg)'},{transform:'rotate(0)'}],2400);
     rigAnim(rigEl.cabeca,[{transform:'rotate(0)'},{transform:'rotate(6deg) translateX(3px)'},{transform:'rotate(6deg) translateX(3px)'},{transform:'rotate(0)'}],2400,120);}
   else if(name==='comemorar'){
     rigAnim(big,[{transform:'translateY(0) scaleY(1)'},{transform:'translateY(7px) scaleY(.92)',offset:.18},{transform:'translateY(-30px) scaleY(1.05)',offset:.45},{transform:'translateY(0) scaleY(.9)',offset:.72},{transform:'translateY(-12px) scaleY(1.02)',offset:.86},{transform:'translateY(0) scaleY(1)'}],1500);
     rigAnim(rigEl['antebraco-dir'],[{transform:'rotate(0)'},{transform:'rotate(-24deg)'},{transform:'rotate(18deg)'},{transform:'rotate(-24deg)'},{transform:'rotate(0)'}],1500);
     rigAnim(rigEl['braco-esq'],[{transform:'rotate(0)'},{transform:'rotate(26deg)'},{transform:'rotate(-14deg)'},{transform:'rotate(26deg)'},{transform:'rotate(0)'}],1500,90);
     rigAnim(rigEl.cabeca,[{transform:'rotate(0)'},{transform:'rotate(-7deg)'},{transform:'rotate(7deg)'},{transform:'rotate(-5deg)'},{transform:'rotate(0)'}],1500,160);
-    rigAnim(rigEl['perna-esq'],[{transform:'rotate(0)'},{transform:'rotate(7deg)'},{transform:'rotate(0)'}],1500);
-    rigAnim(rigEl['perna-dir'],[{transform:'rotate(0)'},{transform:'rotate(-7deg)'},{transform:'rotate(0)'}],1500);}
+    rigAnim(rigEl['canela-esq'],[{transform:'rotate(0)'},{transform:'rotate(16deg)',offset:.18},{transform:'rotate(-6deg)',offset:.45},{transform:'rotate(14deg)',offset:.72},{transform:'rotate(0)'}],1500);
+    rigAnim(rigEl['canela-dir'],[{transform:'rotate(0)'},{transform:'rotate(-16deg)',offset:.18},{transform:'rotate(6deg)',offset:.45},{transform:'rotate(-14deg)',offset:.72},{transform:'rotate(0)'}],1500);
+    rigAnim(rigEl['pe-esq'],[{transform:'rotate(0)'},{transform:'rotate(-12deg)',offset:.45},{transform:'rotate(8deg)',offset:.72},{transform:'rotate(0)'}],1500);
+    rigAnim(rigEl['pe-dir'],[{transform:'rotate(0)'},{transform:'rotate(12deg)',offset:.45},{transform:'rotate(-8deg)',offset:.72},{transform:'rotate(0)'}],1500);
+    rigAnim(rigEl['mao-dir'],[{transform:'rotate(0)'},{transform:'rotate(-20deg)'},{transform:'rotate(18deg)'},{transform:'rotate(0)'}],1500,60);}
   else if(name==='pensar'){rigAnim(rigEl.cabeca,[{transform:'rotate(0)'},{transform:'rotate(8deg) translateY(3px)',offset:.3},{transform:'rotate(8deg) translateY(3px)',offset:.75},{transform:'rotate(0)'}],3200);
     rigAnim(rigEl['braco-esq'],[{transform:'rotate(0)'},{transform:'rotate(-16deg)'},{transform:'rotate(-16deg)'},{transform:'rotate(0)'}],3200,100);}
   else if(name==='dormir'){/* estado persistente: cabeça inclinada (forwards) + respiração lenta no wrapper */
