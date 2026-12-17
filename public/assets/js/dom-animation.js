@@ -1,4 +1,7 @@
-/* Dom Animation Engine v2 — único controlador visual do mascote.
+/* Dom Animation Engine — MOTOR ÚNICO (consolidação 17/12/2026).
+   Grande: rig articulado 2.5D (peças em /assets/img/partes/); pequenos: crossfade.
+   Fallback: se peça falhar, grande volta ao crossfade da imagem original.
+   Sem interceptação nem reação dupla: um estado, um token, uma API.
    Correções da auditoria 17/12/2026 (commit df49df5):
    1) crossfade cancelável com token: animação antiga nunca sobrescreve pose nova;
    2) movimento corporal no palco (.dom-body), as duas camadas juntas — sem fantasma;
@@ -27,9 +30,8 @@ function stage(img,big){
 }
 function init(){
   targets=[stage(document.querySelector('#dom-fab-img'),false),
-           stage(document.querySelector('#chat-dom'),false),
-           stage(document.querySelector('#dom-big-img'),true)].filter(Boolean);
-  preload();breathe();scheduleIdle();
+           stage(document.querySelector('#chat-dom'),false)].filter(Boolean);
+  preload();breathe();scheduleIdle();initRig();
   var big=document.querySelector('#dom-big');
   if(big)big.addEventListener('click',function(){wake();});
 }
@@ -109,7 +111,7 @@ function react(p){
   if(POSES.indexOf(p)<0)p='acenar';
   var token=++state.token;state.pose=p;state.mode='react';
   clearTimeout(idleTimer); /* idle nunca briga com reação */
-  crossfade(p,token);breathe();
+  crossfade(p,token);breathe();rigReact(p);
   move(p,token,function(){
     if(token!==state.token)return;
     if(p==='dormir'){state.mode='sleep';return;}
@@ -135,6 +137,7 @@ function scheduleIdle(){
     if(state.mode==='idle'&&state.pose!=='dormir'&&chat&&!chat.hidden){
       var token=state.token;
       var frames=IDLES[Math.floor(Math.random()*IDLES.length)];
+      rigIdleMove();
       targets.forEach(function(t){
         if(!t.body.animate)return;
         var a=t.body.animate(frames,{duration:1500,easing:'ease-in-out'});
@@ -154,6 +157,58 @@ function wake(){
   move('acordar',token,function(){if(token===state.token)react('acenar');});
 }
 function point(){react('apontar');}
+
+/* ===== Rig articulado do personagem grande (ex-dom-rig.js, mesmo motor) ===== */
+var PARTS=[['perna-esq','41.9% 81.8%'],['perna-dir','60.3% 81.8%'],['tronco','55% 83%'],['braco-esq','68.7% 58.8%'],['antebraco-dir','23.5% 43.9%'],['cabeca','55.3% 44.6%']];
+var rigEl={},rigReady=false,rigTimers=[];
+function rigLater(fn,ms){rigTimers.push(setTimeout(fn,ms));}
+function rigClear(){rigTimers.forEach(clearTimeout);rigTimers=[];
+  Object.keys(rigEl).forEach(function(k){rigEl[k].getAnimations().forEach(function(a){a.cancel();});});
+  var big=document.querySelector('#dom-big');if(big)big.getAnimations().forEach(function(a){a.cancel();});}
+function rigAnim(node,frames,dur,delay){if(reduced||!node)return;node.animate(frames,{duration:dur,delay:delay||0,easing:'cubic-bezier(.45,0,.35,1)',fill:'backwards'});}
+function rigBreathe(){if(reduced||!rigReady)return;
+  rigEl.tronco.animate([{transform:'scaleY(1)'},{transform:'scaleY(1.018) translateY(-1px)'},{transform:'scaleY(1)'}],{duration:state.pose==='dormir'?5200:3200,iterations:Infinity,easing:'ease-in-out'});
+  rigEl.cabeca.animate([{transform:'rotate(0) translateY(0)'},{transform:'rotate(1.2deg) translateY(-2px)'},{transform:'rotate(0) translateY(0)'}],{duration:state.pose==='dormir'?5200:3200,delay:180,iterations:Infinity,easing:'ease-in-out'});}
+function initRig(){
+  var big=document.querySelector('#dom-big');if(!big)return;
+  var load=function(pt){return new Promise(function(res,rej){var i=new Image();
+    i.onload=function(){(i.decode?i.decode():Promise.resolve()).then(function(){res(i);},function(){res(i);});};
+    i.onerror=rej;i.src='/assets/img/partes/'+pt[0]+'.png';});};
+  Promise.all(PARTS.map(load)).then(function(imgs){
+    /* só substitui a imagem original depois que TODAS as peças carregaram */
+    big.innerHTML='';big.classList.add('dom-rig');
+    PARTS.forEach(function(pt,idx){var i=imgs[idx];i.alt='';i.className='dom-part';i.style.transformOrigin=pt[1];big.appendChild(i);rigEl[pt[0]]=i;});
+    rigReady=true;rigBreathe();
+    if(state.mode==='react')rigReact(state.pose);
+  }).catch(function(){
+    /* fallback: grande entra no crossfade com a imagem original, sem tocar nas peças */
+    var t=stage(document.querySelector('#dom-big-img'),true);
+    if(t){targets.push(t);breathe();}
+  });
+}
+function rigIdleMove(){if(!rigReady||reduced)return;var m=Math.random();
+  if(m<.4)rigAnim(rigEl.cabeca,[{transform:'rotate(0)'},{transform:'rotate(-5deg)'},{transform:'rotate(3deg)'},{transform:'rotate(0)'}],1600);
+  else if(m<.7)rigAnim(rigEl['antebraco-dir'],[{transform:'rotate(0)'},{transform:'rotate(-12deg)'},{transform:'rotate(10deg)'},{transform:'rotate(-8deg)'},{transform:'rotate(0)'}],1500);
+  else rigAnim(rigEl['braco-esq'],[{transform:'rotate(0)'},{transform:'rotate(9deg)'},{transform:'rotate(0)'}],1300);}
+function rigReact(name){if(!rigReady)return;rigClear();rigBreathe();
+  var big=document.querySelector('#dom-big');
+  if(name==='acenar'||name==='joinha'){rigAnim(rigEl['antebraco-dir'],[{transform:'rotate(0)'},{transform:'rotate(-16deg)'},{transform:'rotate(14deg)'},{transform:'rotate(-16deg)'},{transform:'rotate(14deg)'},{transform:'rotate(0)'}],1700);
+    rigAnim(rigEl.cabeca,[{transform:'rotate(0)'},{transform:'rotate(-4deg)'},{transform:'rotate(3deg)'},{transform:'rotate(0)'}],1700,140);}
+  else if(name==='apontar'){rigAnim(rigEl['braco-esq'],[{transform:'rotate(0)'},{transform:'rotate(-38deg)'},{transform:'rotate(-34deg)'},{transform:'rotate(-38deg)'},{transform:'rotate(0)'}],2400);
+    rigAnim(rigEl.cabeca,[{transform:'rotate(0)'},{transform:'rotate(6deg) translateX(3px)'},{transform:'rotate(6deg) translateX(3px)'},{transform:'rotate(0)'}],2400,120);}
+  else if(name==='comemorar'){
+    rigAnim(big,[{transform:'translateY(0) scaleY(1)'},{transform:'translateY(7px) scaleY(.92)',offset:.18},{transform:'translateY(-30px) scaleY(1.05)',offset:.45},{transform:'translateY(0) scaleY(.9)',offset:.72},{transform:'translateY(-12px) scaleY(1.02)',offset:.86},{transform:'translateY(0) scaleY(1)'}],1500);
+    rigAnim(rigEl['antebraco-dir'],[{transform:'rotate(0)'},{transform:'rotate(-24deg)'},{transform:'rotate(18deg)'},{transform:'rotate(-24deg)'},{transform:'rotate(0)'}],1500);
+    rigAnim(rigEl['braco-esq'],[{transform:'rotate(0)'},{transform:'rotate(26deg)'},{transform:'rotate(-14deg)'},{transform:'rotate(26deg)'},{transform:'rotate(0)'}],1500,90);
+    rigAnim(rigEl.cabeca,[{transform:'rotate(0)'},{transform:'rotate(-7deg)'},{transform:'rotate(7deg)'},{transform:'rotate(-5deg)'},{transform:'rotate(0)'}],1500,160);
+    rigAnim(rigEl['perna-esq'],[{transform:'rotate(0)'},{transform:'rotate(7deg)'},{transform:'rotate(0)'}],1500);
+    rigAnim(rigEl['perna-dir'],[{transform:'rotate(0)'},{transform:'rotate(-7deg)'},{transform:'rotate(0)'}],1500);}
+  else if(name==='pensar'){rigAnim(rigEl.cabeca,[{transform:'rotate(0)'},{transform:'rotate(8deg) translateY(3px)',offset:.3},{transform:'rotate(8deg) translateY(3px)',offset:.75},{transform:'rotate(0)'}],3200);
+    rigAnim(rigEl['braco-esq'],[{transform:'rotate(0)'},{transform:'rotate(-16deg)'},{transform:'rotate(-16deg)'},{transform:'rotate(0)'}],3200,100);}
+  else if(name==='dormir'){rigAnim(rigEl.cabeca,[{transform:'rotate(0)'},{transform:'rotate(11deg) translateY(6px)'}],1800);
+    rigAnim(rigEl.tronco,[{transform:'scaleY(1)'},{transform:'scaleY(1.012)'}],2600);}
+}
+
 window.DomAnim={react:react,point:point,wake:wake,armSleep:armSleep,state:function(){return{pose:state.pose,mode:state.mode};},init:init};
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
 })();
