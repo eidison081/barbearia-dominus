@@ -16,8 +16,8 @@ Producao nao e alterada: este script so LE dom-animation.js.
 import base64, json, pathlib, re, sys
 
 AQUI = pathlib.Path(__file__).resolve().parent
-PROD = AQUI.parent / "barbearia-dominus" / "public" / "assets" / "js" / "dom-animation.js"
-PARTES = AQUI.parent / "barbearia-dominus" / "public" / "assets" / "img" / "partes"
+PROD = AQUI.parent / "public" / "assets" / "js" / "dom-animation.js"
+PARTES = AQUI.parent / "public" / "assets" / "img" / "partes"
 src = PROD.read_text(encoding="utf-8")
 
 def extrair_funcao(nome):
