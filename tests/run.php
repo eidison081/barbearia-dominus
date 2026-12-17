@@ -1,0 +1,79 @@
+<?php
+putenv('DOMINUS_DB='.sys_get_temp_dir().'/dominus-test-'.getmypid().'.sqlite');
+spl_autoload_register(fn($c)=>file_exists($f=dirname(__DIR__).'/src/'.str_replace(['Dominus\\','\\'],['','/'],$c).'.php')?require $f:null);
+use Dominus\Models\Db; use Dominus\Services\Flow;
+$pass=0;$fail=0;function ok($cond,$name){global $pass,$fail;if($cond){$pass++;echo "✓ $name\n";}else{$fail++;echo "✗ $name\n";}}
+$p=Db::pdo();$f=new Flow();
+// fluxo básico + memória
+$r=$f->handle([],'','');ok(str_contains($r['messages'][0],'Dom'),'boas-vindas pede nome');
+$r=$f->handle($r['state'],'Eidison Teste','');ok($r['state']['step']==='phone','pede telefone');
+$r=$f->handle($r['state'],'81988887777','');ok(count($r['options'])>=5,'menu com opções');
+$st=$r['state'];
+// texto livre
+$r=$f->handle($st,'quero cortar sábado de manhã','');ok(($r['state']['service_id']??0)===1&&!empty($r['state']['date']),'texto livre entende corte sábado');
+$r=$f->handle($r['state'],'','barber:1');ok(count($r['options'])>0,'horários livres reais');
+$time=$r['options'][0]['value'];$r=$f->handle($r['state'],'',$time);ok(str_contains($r['messages'][0],'Confere'),'confirmação com variáveis');
+$r=$f->handle($r['state'],'','confirm_yes');ok(str_contains(implode(' ',$r['messages']),'DOM-'),'agendamento com código');
+ok((int)$p->query("SELECT COUNT(*) FROM appointments WHERE status='confirmado'")->fetchColumn()===1,'agendamento persistiu');
+// choque de horário
+$st2=['name'=>'Outro','phone'=>'81977776666','step'=>'confirm','service_id'=>1,'service_name'=>'Corte Dominus','barber_id'=>1,'barber_name'=>'Rafael','date'=>$r['state']['date'],'time'=>$r['state']['time'],'when'=>'x'];
+$r2=$f->handle($st2,'','confirm_yes');ok(str_contains(implode(' ',$r2['messages']),'ocupado'),'sem choque de horário');
+// cancelar
+$code=$p->query("SELECT code FROM appointments LIMIT 1")->fetchColumn();
+$r=$f->handle(['name'=>'E','step'=>'menu'],'cancelar meu horário','');$r=$f->handle($r['state'],$code,'');
+ok(str_contains($r['messages'][0],'cancelado'),'cancelamento pelo fluxo');
+// loja no fluxo baixa estoque
+$before=(int)$p->query('SELECT stock FROM products WHERE id=1')->fetchColumn();
+$r=$f->handle(['name'=>'E','phone'=>'81988887777','step'=>'menu'],'','loja');ok(count($r['options'])>3,'loja no fluxo');
+$r=$f->handle($r['state'],'','product:1');ok(str_contains(implode(' ',$r['messages']),'PED-'),'pedido com código');
+ok((int)$p->query('SELECT stock FROM products WHERE id=1')->fetchColumn()===$before-1,'estoque baixou');
+// clube + indicação + avaliação baixa gera alerta
+$r=$f->handle(['name'=>'E','phone'=>'81988887777','step'=>'menu'],'','clube');$r=$f->handle($r['state'],'','club_join');
+ok(($r['state']['credits']??0)>=4,'clube libera créditos');
+$r=$f->handle(['name'=>'Eidison','step'=>'menu'],'','indicacao');ok(str_contains($r['messages'][0],'DOM-EIDISO'),'código de indicação');
+$r=$f->handle(['name'=>'E','step'=>'menu'],'','avaliacao');$r=$f->handle($r['state'],'','stars:1');
+ok((int)$p->query("SELECT COUNT(*) FROM alerts WHERE type='avaliacao_baixa'")->fetchColumn()>=1,'nota baixa chama gerente/alerta');
+// teia: edição obedece + estatística
+$p->prepare("UPDATE flow_nodes SET message='Mensagem editada na teia, {nome}!' WHERE slug='boasvindas'")->execute();
+$r=$f->handle(['name'=>'Zé','phone'=>'81966665555','step'=>'phone'],'81966665555','');
+ok(str_contains(implode(' ',$r['messages']),'Mensagem editada na teia'),'fluxo obedece edição da teia');
+ok((int)$p->query("SELECT passes FROM flow_nodes WHERE slug='menu'")->fetchColumn()>390,'estatística por bloco sobe');
+// fila de espera: lota um dia
+$date=date('Y-m-d',strtotime('+2 days'));
+foreach(['09:00','10:00','11:00','13:00','14:00','15:00','16:00','17:00','18:00','19:00'] as $i=>$t)
+ $p->prepare("INSERT INTO appointments(code,client_name,service_id,barber_id,date,time,price,created_at) VALUES(?,?,?,?,?,?,?,?)")
+  ->execute(['DOM-9'.$i,'X',1,2,$date,$t,45,date('c')]);
+$r=$f->handle(['name'=>'E','step'=>'day','service_id'=>1,'service_name'=>'Corte','barber_id'=>2,'barber_name'=>'Thiago'],'','day:'.$date);
+ok(str_contains(implode(' ',$r['messages']),'lotou'),'condição lotado desvia pra fila');
+$r=$f->handle($r['state'],'','fila');ok((int)$p->query('SELECT COUNT(*) FROM waitlist')->fetchColumn()===1,'fila de espera persiste');
+
+// catálogo de cortes
+ok((int)$p->query('SELECT COUNT(*) FROM cuts')->fetchColumn()===15,'catálogo tem 15 cortes');
+ok($p->query("SELECT name FROM cuts WHERE slug='texturizado'")->fetchColumn()==='Texturizado Moderno','nome corrigido Texturizado Moderno');
+$cls=array_filter($f->cuts(),fn($c)=>str_contains($c['tags'],'classico'));
+ok(count($cls)>=3&&count($cls)<15,'filtro clássico separa cortes');
+$curtos=array_filter($f->cuts(),fn($c)=>$c['length']==='curto');
+ok(count($curtos)>=4,'filtro curto funciona');
+// fluxo reconhece corte no texto livre
+$r=$f->handle(['name'=>'Eidison','phone'=>'81988887777','step'=>'menu'],'quero um taper fade sábado','');
+ok(($r['state']['cut_slug']??'')==='taper-fade'&&($r['state']['step']??'')==='barber','texto livre reconhece taper fade');
+$r=$f->handle($r['state'],'','barber:1');ok(count($r['options'])>0,'horários após corte escolhido');
+$r=$f->handle($r['state'],'',$r['options'][0]['value']);
+ok(str_contains($r['messages'][0],'Taper Fade'),'confirmação mostra o corte');
+$r=$f->handle($r['state'],'','confirm_yes');
+$row=$p->query("SELECT a.cut_id,c.name FROM appointments a JOIN cuts c ON c.id=a.cut_id ORDER BY a.id DESC LIMIT 1")->fetch();
+ok($row&&$row['name']==='Taper Fade','agendamento persiste o corte');
+// botão do catálogo sem nome ainda
+$r=$f->handle([],'','cut:jaca');ok(($r['state']['cut_slug']??'')==='jaca'&&$r['state']['step']==='name','botão agendar esse corte guarda escolha');
+$r=$f->handle($r['state'],'Novo Cliente','');$r=$f->handle($r['state'],'81955554444','');
+ok(($r['state']['step']??'')==='barber','após telefone vai pro barbeiro com corte');
+// quiz recomenda
+$r=$f->handle(['name'=>'E','step'=>'menu'],'não sei qual corte','');ok(($r['state']['step']??'')==='quiz1','quiz começa');
+$r=$f->handle($r['state'],'','quiz_len:curto');$r=$f->handle($r['state'],'','quiz_maint:baixa');
+$r=$f->handle($r['state'],'','quiz_style:classico');
+ok(str_contains($r['messages'][0],'recomendação')&&count($r['options'])>=2,'quiz recomenda corte');
+ok(str_starts_with($r['options'][0]['value'],'cut:'),'recomendação agenda direto');
+// menu tem catálogo e quiz
+$vals=array_column($f->opts('menu'),'value');
+ok(in_array('cortes',$vals)&&in_array('quiz',$vals),'menu com catálogo e quiz');
+echo "\n$pass passaram, $fail falharam\n";exit($fail?1:0);

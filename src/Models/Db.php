@@ -1,0 +1,91 @@
+<?php
+namespace Dominus\Models;
+use PDO;
+class Db {
+ public static function pdo(): PDO {
+  static $pdo=null; if($pdo) return $pdo;
+  $path=getenv('DOMINUS_DB') ?: dirname(__DIR__,2).'/database/dominus.sqlite';
+  @mkdir(dirname($path),0777,true);
+  $pdo=new PDO('sqlite:'.$path,null,null,[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_DEFAULT_FETCH_MODE=>PDO::FETCH_ASSOC]);
+  $pdo->exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;');
+  self::migrate($pdo); return $pdo;
+ }
+ public static function migrate(PDO $p): void {
+  $p->exec("
+  CREATE TABLE IF NOT EXISTS services(id INTEGER PRIMARY KEY,name TEXT,price REAL,duration INTEGER,descr TEXT);
+  CREATE TABLE IF NOT EXISTS barbers(id INTEGER PRIMARY KEY,name TEXT,specialty TEXT,rating REAL);
+  CREATE TABLE IF NOT EXISTS products(id INTEGER PRIMARY KEY,name TEXT,price REAL,stock INTEGER,descr TEXT,emoji TEXT);
+  CREATE TABLE IF NOT EXISTS clients(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT,phone TEXT UNIQUE,barber_id INTEGER,last_service TEXT,last_visit TEXT,birthday TEXT,credits INTEGER DEFAULT 0,club INTEGER DEFAULT 0,referral_code TEXT,tags TEXT DEFAULT '');
+  CREATE TABLE IF NOT EXISTS appointments(id INTEGER PRIMARY KEY AUTOINCREMENT,code TEXT UNIQUE,client_name TEXT,phone TEXT,service_id INTEGER,barber_id INTEGER,date TEXT,time TEXT,status TEXT DEFAULT 'confirmado',price REAL,created_at TEXT);
+  CREATE TABLE IF NOT EXISTS orders(id INTEGER PRIMARY KEY AUTOINCREMENT,code TEXT UNIQUE,client_name TEXT,phone TEXT,items TEXT,total REAL,status TEXT DEFAULT 'separando',created_at TEXT);
+  CREATE TABLE IF NOT EXISTS waitlist(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT,phone TEXT,service_id INTEGER,barber_id INTEGER,date TEXT,created_at TEXT);
+  CREATE TABLE IF NOT EXISTS ratings(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT,stars INTEGER,comment TEXT,created_at TEXT);
+  CREATE TABLE IF NOT EXISTS alerts(id INTEGER PRIMARY KEY AUTOINCREMENT,type TEXT,message TEXT,created_at TEXT,resolved INTEGER DEFAULT 0);
+  CREATE TABLE IF NOT EXISTS flow_nodes(slug TEXT PRIMARY KEY,type TEXT,title TEXT,message TEXT,options TEXT,x REAL,y REAL,passes INTEGER DEFAULT 0,clicks TEXT DEFAULT '{}',drops INTEGER DEFAULT 0);
+  CREATE TABLE IF NOT EXISTS flow_versions(id INTEGER PRIMARY KEY AUTOINCREMENT,label TEXT,snapshot TEXT,created_at TEXT);
+  CREATE TABLE IF NOT EXISTS referrals(id INTEGER PRIMARY KEY AUTOINCREMENT,code TEXT,from_name TEXT,to_name TEXT,created_at TEXT);
+  CREATE TABLE IF NOT EXISTS cuts(id INTEGER PRIMARY KEY,slug TEXT UNIQUE,name TEXT,descr TEXT,price REAL,duration INTEGER,maintenance TEXT,length TEXT,tags TEXT,img TEXT,popularity INTEGER DEFAULT 0);
+  ");
+  if((int)$p->query('SELECT COUNT(*) FROM services')->fetchColumn()===0){
+   $s=$p->prepare('INSERT INTO services VALUES(?,?,?,?,?)');
+   foreach([[1,'Corte Dominus',45,40,'Degradê ou social, acabamento na navalha e finalização premium.'],[2,'Barba Ritual',35,30,'Toalha quente, navalha, óleo e balm Dominus.'],[3,'Combo Corte + Barba',70,70,'O ritual completo. Economize R$ 10.'],[4,'Pigmentação',55,50,'Cobertura natural de falhas.'],[5,'Sobrancelha',20,15,'Desenho e alinhamento.'],[6,'Corte Infantil',35,35,'Paciência e estilo para os pequenos.']] as $r)$s->execute($r);
+   $b=$p->prepare('INSERT INTO barbers VALUES(?,?,?,?)');
+   foreach([[1,'Rafael \"Navalha\"','Degradê e freestyle',4.9],[2,'Thiago Santos','Barba ritual e social',4.8],[3,'Lucas Ferreira','Pigmentação e infantil',4.9]] as $r)$b->execute($r);
+   $pr=$p->prepare('INSERT INTO products VALUES(?,?,?,?,?,?)');
+   foreach([[1,'Óleo de Barba Dominus 30ml',49.9,18,'Hidrata, perfuma e alinha os fios.','🧴'],[2,'Pomada Matte Dominus',39.9,3,'Fixação forte, efeito seco.','🫙'],[3,'Shampoo Mentolado 250ml',34.9,22,'Limpeza profunda e refrescância.','🧼'],[4,'Navalha Profissional Dominus',89.9,7,'Aço inox, cabo em madeira nobre.','🪒'],[5,'Kit Ritual Completo',149.9,5,'Óleo, balm, shampoo e pente de madeira.','🎁'],[6,'Balm Pós-Barba',44.9,0,'Calma a pele após a navalha.','✨']] as $r)$pr->execute($r);
+   $c=$p->prepare('INSERT INTO clients(name,phone,barber_id,last_service,last_visit,birthday,credits,club,referral_code,tags) VALUES(?,?,?,?,?,?,?,?,?,?)');
+   $c->execute(['Carlos Demo','81999990001',1,'Combo Corte + Barba',date('Y-m-d',strtotime('-32 days')),date('m-d'),2,1,'DOM-CARLOS','clube,vip']);
+   $c->execute(['João Aniversariante','81999990002',2,'Corte Dominus',date('Y-m-d',strtotime('-10 days')),date('m-d'),0,0,'DOM-JOAO','aniversario']);
+   $c->execute(['Pedro Sumido','81999990003',3,'Barba Ritual',date('Y-m-d',strtotime('-45 days')),'01-10',0,0,'DOM-PEDRO','sumido']);
+  }
+  $cols=array_column($p->query('PRAGMA table_info(appointments)')->fetchAll(),'name');
+  if(!in_array('cut_id',$cols)) $p->exec('ALTER TABLE appointments ADD COLUMN cut_id INTEGER');
+  if((int)$p->query('SELECT COUNT(*) FROM cuts')->fetchColumn()===0){
+   $ct=$p->prepare('INSERT INTO cuts VALUES(?,?,?,?,?,?,?,?,?,?,?)');
+   foreach([
+    [1,'degrade','Degradê (Fade)','Laterais em degradê marcado e topo curto texturizado. O queridinho da casa.',50,45,'alta','curto','moderno,curto','degrade.webp',142],
+    [2,'social','Social','Clássico repartido ao lado, alinhado pra qualquer ocasião.',45,40,'media','medio','classico,medio','social.webp',98],
+    [3,'americano','Americano','Topo médio penteado e laterais baixas, visual limpo e versátil.',45,40,'baixa','medio','classico,medio','americano.webp',76],
+    [4,'militar','Militar','Bem curto e uniforme, postura firme e zero trabalho.',40,30,'baixa','curto','classico,curto','militar.webp',54],
+    [5,'undercut','Undercut','Topo longo desconectado das laterais raspadas. Presença forte.',55,50,'alta','longo','moderno,longo','undercut.webp',88],
+    [6,'pompadour','Pompadour','Topete volumoso pra trás, elegância de outro nível.',60,55,'alta','longo','classico,longo','pompadour.webp',67],
+    [7,'mullet','Mullet','Curto na frente, longo atrás. Atitude pura.',55,50,'media','longo','moderno,longo','mullet.webp',61],
+    [8,'buzz-cut','Buzz Cut','Raspado uniforme na máquina. Prático e marcante.',35,25,'baixa','curto','moderno,curto','buzz-cut.webp',73],
+    [9,'moicano','Moicano','Faixa central levantada e laterais raspadas. Pra quem não passa despercebido.',55,50,'alta','medio','moderno,medio','moicano.webp',39],
+    [10,'samurai','Samurai (Coque Alto)','Cabelo longo preso no coque alto, laterais baixas e alinhadas.',60,55,'media','longo','moderno,longo','samurai.webp',44],
+    [11,'surfista','Surfista','Médio-longo ondulado e solto, cara de praia o ano inteiro.',50,45,'baixa','longo','moderno,longo','surfista.webp',58],
+    [12,'taper-fade','Taper Fade','Degradê suave nas têmporas e na nuca, topo com ondas.',50,45,'media','medio','moderno,medio','taper-fade.webp',121],
+    [13,'razor-part','Razor Part','Risco raspado lateral bem marcado e topo penteado pro lado.',55,50,'media','medio','moderno,medio','razor-part.webp',82],
+    [14,'texturizado','Texturizado Moderno','Topo texturizado bagunçado com franja curta e degradê baixo.',50,45,'media','medio','moderno,medio','texturizado.webp',95],
+    [15,'jaca','Jaca (Franja Destacada)','Franja reta destacada na testa e laterais baixas. Estilo de rua premium.',45,40,'media','curto','moderno,curto','jaca.webp',69],
+   ] as $r)$ct->execute($r);
+  }
+  if((int)$p->query('SELECT COUNT(*) FROM flow_nodes')->fetchColumn()===0) self::seedFlow($p);
+ }
+ public static function seedFlow(PDO $p): void {
+  $nodes=[
+   ['inicio','gatilho','Início','',[],60,240],['boasvindas','mensagem','Boas-vindas','Fala, {nome}! Eu sou o Dom, da Barbearia Dominus. ✂️ Como posso te deixar no estilo hoje?',[],240,240],
+   ['menu','menu','Menu principal','Escolhe aí embaixo ou digita do seu jeito, tipo: "quero cortar sábado de manhã".',[['📅 Agendar horário','agendar'],['🛍️ Loja Dominus','loja'],['👑 Clube Dominus','clube'],['🎁 Indicar amigo','indicacao'],['⭐ Avaliar meu corte','avaliacao'],['🙋 Falar com humano','humano']],460,240],
+   ['agendar','agendamento','Agendar: serviço','Qual serviço vai ser, {nome}?',[],700,80],
+   ['barbeiro','agendamento','Agendar: barbeiro','Com quem você quer cortar?',[],920,80],
+   ['dia','agendamento','Agendar: dia','Qual dia fica melhor?',[],1140,80],
+   ['horario','condicao','Agendar: horário','Horários livres de verdade para {barbeiro}:',[],1360,80],
+   ['lotado','condicao','Horário lotado','Esse dia lotou, {nome}. Quer entrar na fila de espera? Te aviso se abrir vaga.',[['Entrar na fila','fila'],['Escolher outro dia','dia']],1360,300],
+   ['fila','mensagem','Fila de espera','Pronto! Você está na fila. Se abrir vaga, eu te chamo aqui. ⏳',[['Voltar ao menu','menu']],1140,300],
+   ['combo','pergunta','Combo sugerido','Só o corte? Por mais um pouquinho o Combo Corte + Barba sai com desconto e você sai outro homem. Topa?',[],920,300],
+   ['confirmar','agendamento','Confirmar agendamento','Confere comigo, {nome}: {servico} com {barbeiro}, {horario}. Posso fechar?',[],700,300],
+   ['confirmado','mensagem','Agendamento confirmado','Fechado, {nome}! ✅ {servico} com {barbeiro}, {horario}. Seu código é {codigo}. Chega 5 min antes que o café é por nossa conta. ☕',[['🛍️ Ver produtos','loja'],['Voltar ao menu','menu']],460,460],
+   ['loja','venda','Loja Dominus','Loja Dominus: produtos que a gente usa aqui na cadeira. O que você quer levar?',[],700,560],
+   ['pedido','venda','Pedido fechado','Pedido {codigo} fechado, {nome}! Total {total}. Retira aqui na barbearia ou a gente combina a entrega. 🎁',[['Voltar ao menu','menu']],920,560],
+   ['clube','pergunta','Clube Dominus','Clube Dominus: assinatura mensal com 4 cortes, barba com desconto e prioridade na agenda. Você tem {creditos} crédito(s). Quer assinar ou usar crédito?',[],460,700],
+   ['indicacao','mensagem','Indicação','Seu código de indicação é {codigo}. Seu amigo ganha desconto no primeiro corte e você ganha crédito. Compartilha aí! 🎁',[['Voltar ao menu','menu']],700,700],
+   ['avaliacao','pergunta','Avaliação','Como foi seu último corte, {nome}? Manda a nota:',[],920,700],
+   ['gerente','humano','Gerente acionado','Poxa, {nome}, desculpa por isso. Já chamei o gerente aqui na conversa e ele vai resolver com você. 🙏',[['Voltar ao menu','menu']],1140,700],
+   ['humano','humano','Falar com humano','Beleza, {nome}! Já avisei a equipe. Um humano continua daqui em instantes. 🙋',[['Voltar ao menu','menu']],240,460],
+   ['promo','mensagem','Promoção do dia','🔥 Promo do dia: Combo Corte + Barba com preço especial hoje. Quer aproveitar?',[['Quero o combo','agendar'],['Agora não','menu']],240,80],
+  ];
+  $st=$p->prepare('INSERT INTO flow_nodes(slug,type,title,message,options,x,y,passes,clicks) VALUES(?,?,?,?,?,?,?,?,?)');
+  $demoPass=['inicio'=>412,'boasvindas'=>398,'menu'=>390,'agendar'=>260,'barbeiro'=>238,'dia'=>220,'horario'=>205,'confirmar'=>180,'confirmado'=>171,'loja'=>96,'pedido'=>41,'clube'=>58,'humano'=>22];
+  foreach($nodes as $n)$st->execute([$n[0],$n[1],$n[2],$n[3],json_encode($n[4],JSON_UNESCAPED_UNICODE),$n[5],$n[6],$demoPass[$n[0]]??12,'{}']);
+ }
+}
