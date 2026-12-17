@@ -86,4 +86,10 @@ ok(str_contains($chat,'DomAnim.react')&&!str_contains($chat,'pose-anim'),'chat s
 ok(!str_contains($css,'dom-alive')&&!str_contains($css,'pose-anim')&&!str_contains($css,'react-'),'css sem animações conflitantes');
 ok(str_contains($lay,'dom-animation.js')&&str_contains($lay,'chat.js'),'layout inclui motor+chat inline');
 ok(str_contains($eng,'dom-big-img')&&str_contains($eng,'chat-dom')&&str_contains($eng,'dom-fab-img'),'três apresentações sincronizadas');
+// motor v2: auditoria 17/12 15:09
+ok(str_contains($eng,'token!==state.token')&&str_contains($eng,'t.fade.cancel'),'crossfade cancelável com token');
+ok(str_contains($eng,'dom-body')&&str_contains($eng,'t.body.animate')&&!str_contains($eng,'t.img.animate'),'movimento no palco, camadas juntas');
+ok(str_contains($css,'object-fit:contain')&&str_contains($css,'.dom-body'),'pequenos sem recorte + corpo no css');
+ok(str_contains($eng,'acordar')&&str_contains($eng,"state.mode='sleep'"),'ciclo dormir/acordar completo');
+ok(str_contains($eng,"state.mode==='idle'"),'idle só em repouso');
 echo "\n$pass passaram, $fail falharam\n";exit($fail?1:0);

@@ -173,12 +173,13 @@ footer{border-top:3px solid var(--gold);padding:2rem 1.2rem 6.5rem;text-align:ce
  background:linear-gradient(135deg,var(--gold2),var(--gold));color:var(--ink);border:2px solid #000;border-radius:6px;
  padding:.35rem 1rem .35rem .35rem;font-family:Oswald,sans-serif;font-weight:700;letter-spacing:.06em;text-transform:uppercase;
  cursor:pointer;box-shadow:6px 6px 0 #000;min-height:58px}
-#dom-fab img{width:48px;height:48px;object-fit:cover;border-radius:50%;border:2px solid #000}
+/* contain + fundo escuro: Dom inteiro no círculo, sem cortar cabeça/pés */
+#dom-fab img{width:48px;height:48px;object-fit:contain;object-position:center bottom;border-radius:50%;border:2px solid #000;background:radial-gradient(circle at 50% 30%,#3a2a10,#14100a 75%)}
 #chat{position:fixed;right:16px;bottom:88px;z-index:91;width:min(400px,calc(100vw - 24px));height:min(640px,calc(100dvh - 112px));
  display:flex;flex-direction:column;background:#0b141a;border:3px solid var(--gold);border-radius:14px;overflow:hidden;box-shadow:12px 12px 0 rgba(0,0,0,.65)}
 #chat[hidden]{display:none}
 .chat-head{display:flex;gap:.7rem;align-items:center;background:#171006;color:#e9edef;padding:.6rem .9rem;border-bottom:2px solid var(--gold)}
-.chat-head img{width:46px;height:46px;border-radius:50%;object-fit:cover;border:2px solid var(--gold2)}
+.chat-head img{width:46px;height:46px;border-radius:50%;object-fit:contain;object-position:center bottom;border:2px solid var(--gold2);background:radial-gradient(circle at 50% 30%,#3a2a10,#14100a 75%)}
 .chat-head small{color:#25d366;display:block}
 .chat-head button{margin-left:auto;background:none;border:0;color:#fff;font-size:1.2rem;cursor:pointer;min-width:44px;min-height:44px}
 #chat-msgs{flex:1;overflow:auto;padding:1rem;display:flex;flex-direction:column;gap:.55rem;background:#0b141a url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='60' height='60'%3E%3Ccircle cx='8' cy='8' r='1.4' fill='%23182229'/%3E%3C/svg%3E")}
@@ -276,10 +277,17 @@ footer{border-top:3px solid var(--gold);padding:2rem 1.2rem 6.5rem;text-align:ce
 #dom-big[hidden]{display:none}
 @media(max-width:900px){#dom-big{right:auto;left:2px;bottom:70px;width:130px}#dom-big img{width:130px}}
 @media(max-width:560px){#dom-big{display:none}}
-/* Dom Animation Engine: camadas p/ crossfade, transform via WAAPI */
+/* Dom Animation Engine v2: palco(respiração) > corpo(movimento) > camadas(crossfade).
+   As duas camadas dentro do corpo movem juntas: zero fantasma/rastro. */
 .dom-stage{position:relative;display:inline-block;line-height:0;transform-origin:50% 100%}
+.dom-body{position:relative;display:block;line-height:0;transform-origin:50% 100%}
 .dom-stage .dom-layer{transform-origin:50% 100%}
-.dom-stage .dom-layer:not(.dom-base){position:absolute;inset:0;opacity:0;pointer-events:none}
+.dom-stage .dom-layer:not(.dom-base){position:absolute;inset:0;width:100%;height:100%;opacity:0;pointer-events:none}
+/* palco pequeno com tamanho fixo: camadas alinhadas no círculo */
+#dom-fab .dom-stage{width:48px;height:48px;flex:none}
+.chat-head .dom-stage{width:46px;height:46px;flex:none}
+#dom-fab .dom-body,.chat-head .dom-body{width:100%;height:100%}
+#dom-fab .dom-layer,.chat-head .dom-layer{position:absolute;inset:0;width:100%;height:100%}
 .dom-stage-big{display:block;width:155px}
 .dom-stage-big img{width:155px;height:auto}
 @media(max-width:900px){.dom-stage-big,.dom-stage-big img{width:130px}}
