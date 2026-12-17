@@ -3,9 +3,15 @@
 var big=document.getElementById('dom-big'); if(!big) return;
 var reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
 var PARTS=[['perna-esq','41.9% 81.8%'],['perna-dir','60.3% 81.8%'],['tronco','55% 83%'],['braco-esq','68.7% 58.8%'],['antebraco-dir','23.5% 43.9%'],['cabeca','55.3% 44.6%']];
-big.innerHTML=''; big.classList.add('dom-rig');
 var el={};
-PARTS.forEach(function(p){var i=document.createElement('img');i.src='/assets/img/partes/'+p[0]+'.png';i.alt='';i.className='dom-part';i.style.transformOrigin=p[1];big.appendChild(i);el[p[0]]=i;});
+function loadPart(p){return new Promise(function(res,rej){var i=new Image();i.onload=function(){(i.decode?i.decode():Promise.resolve()).then(function(){res(i);},function(){res(i);});};i.onerror=rej;i.src='/assets/img/partes/'+p[0]+'.png';});}
+Promise.all(PARTS.map(loadPart)).then(function(imgs){
+ /* fallback: só substitui a imagem original depois que TODAS as peças carregaram */
+ big.innerHTML=''; big.classList.add('dom-rig');
+ PARTS.forEach(function(p,idx){var i=imgs[idx];i.alt='';i.className='dom-part';i.style.transformOrigin=p[1];big.appendChild(i);el[p[0]]=i;});
+ start();
+}).catch(function(){ /* peça falhou: mantém #dom-big-img e o motor v2, sem tocar no DOM */ });
+function start(){
 var token=0, timers=[];
 function later(fn,ms){timers.push(setTimeout(fn,ms));}
 function clearAll(){timers.forEach(clearTimeout);timers=[];Object.values(el).forEach(function(i){i.getAnimations().forEach(function(a){a.cancel();});});big.getAnimations().forEach(function(a){a.cancel();});}
@@ -40,4 +46,5 @@ window.DomRig={react:react,idle:idle};
 var orig=window.DomAnim&&DomAnim.react;
 if(orig){DomAnim.react=function(n){orig(n);react(n);};}
 idle();
+}
 })();
