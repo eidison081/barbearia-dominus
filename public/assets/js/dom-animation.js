@@ -14,7 +14,7 @@
 var POSES=['acenar','apontar','comemorar','joinha','pensar','dormir'];
 var reduced=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
 var state={pose:'acenar',mode:'idle',token:0};
-var targets=[],idleTimer=null,sleepTimer=null,breathAnims=[],inited=false,rigInited=false;
+var targets=[],idleTimer=null,sleepTimer=null,breathAnims=[],breathSlow=null,inited=false,rigInited=false;
 function srcFor(t,p){return t.big?'/assets/img/dom-'+p+'-livre.png':'/assets/img/dom-'+p+'.webp';}
 function preload(){POSES.forEach(function(p){['-livre.png','.webp'].forEach(function(s){var i=new Image();i.src='/assets/img/dom-'+p+s;});});}
 /* Palco: .dom-stage (respiração) > .dom-body (movimento) > 2 camadas (crossfade).
@@ -40,9 +40,12 @@ function init(){
 }
 function cancelBody(){targets.forEach(function(t){if(t.bodyAnim){try{t.bodyAnim.cancel();}catch(e){}t.bodyAnim=null;}});}
 function breathe(){
-  breathAnims.forEach(function(a){try{a.cancel();}catch(e){}});breathAnims=[];
   if(reduced||!targets.length)return;
   var slow=state.pose==='dormir';
+  /* mesmo ritmo: mantém a respiração correndo, sem salto de fase */
+  if(slow===breathSlow&&breathAnims.length===targets.length)return;
+  breathSlow=slow;
+  breathAnims.forEach(function(a){try{a.cancel();}catch(e){}});breathAnims=[];
   targets.forEach(function(t){
     if(!t.wrap.animate)return;
     breathAnims.push(t.wrap.animate([
@@ -67,8 +70,10 @@ function crossfade(p,token){
       var a=t.over.animate([{opacity:0},{opacity:1}],{duration:220,easing:'ease-out',fill:'forwards'});
       t.fade=a;
       a.onfinish=function(){
-        if(token!==state.token)return; /* pose nova já chegou: não sobrescreve */
-        t.img.src=next;t.shown=p;t.over.style.opacity='0';
+        /* sempre limpa a camada de cima: fill forwards de troca velha
+           nunca fica aplicando opacidade 1 com pose antiga (fantasma) */
+        if(token===state.token){t.img.src=next;t.shown=p;}
+        t.over.style.opacity='0';
         try{a.cancel();}catch(e){}
         if(t.fade===a)t.fade=null;
       };
@@ -143,6 +148,7 @@ function scheduleIdle(){
       rigIdleMove();
       targets.forEach(function(t){
         if(!t.body.animate)return;
+        if(t.bodyAnim){try{t.bodyAnim.cancel();}catch(e){}t.bodyAnim=null;}
         var a=t.body.animate(frames,{duration:1500,easing:'ease-in-out'});
         t.bodyAnim=a;
         a.onfinish=function(){if(t.bodyAnim===a)t.bodyAnim=null;};
@@ -199,8 +205,11 @@ function J(name,frames,dur,delay,easing,fill){
       var o=(fr.offset!=null)?fr.offset:(frames.length>1?i/(frames.length-1):1);
       return {transform:fr.transform,offset:0.1+0.9*o};}));
   }
-  rigWrap[name].animate(f,{duration:dur,delay:delay||0,
+  var a=rigWrap[name].animate(f,{duration:dur,delay:delay||0,
     easing:easing||'cubic-bezier(.34,1.25,.5,1)',fill:fill||'backwards'});
+  /* terminou, sai da pilha: nenhuma animação velha sobrevive ao gesto
+     (fill forwards do dormir é estado, fica até acordar/reagir) */
+  if(fill!=='forwards')a.onfinish=function(){try{a.cancel();}catch(e){}};
 }
 function bigAnim(frames,dur,delay,easing){
   var big=document.querySelector('#dom-big');if(reduced||!big)return;
@@ -210,7 +219,8 @@ function bigAnim(frames,dur,delay,easing){
       var o=(fr.offset!=null)?fr.offset:(frames.length>1?i/(frames.length-1):1);
       return {transform:fr.transform,offset:0.1+0.9*o};}));
   }
-  big.animate(f,{duration:dur,delay:delay||0,easing:easing||'cubic-bezier(.34,1.25,.5,1)',fill:'backwards'});
+  var a=big.animate(f,{duration:dur,delay:delay||0,easing:easing||'cubic-bezier(.34,1.25,.5,1)',fill:'backwards'});
+  a.onfinish=function(){try{a.cancel();}catch(e){}};
 }
 /* Respiração na IMAGEM de tronco/pescoço/cabeça (atrasos em cascata):
    nunca disputa transform com a pose, que vive nos wrappers das juntas.
@@ -273,7 +283,7 @@ function initRig(){
 }
 /* Idle vivo: troca de apoio entre os pés, micro cabeça/ombros, nunca congelado.
    Cada micro gesto tem atraso próprio por articulação (follow-through). */
-function rigIdleMove(){if(!rigReady||reduced)return;rigSnapshot();
+function rigIdleMove(){if(!rigReady||reduced)return;rigSnapshot();rigClear();
   var V=0.85+Math.random()*0.35,m=Math.random();
   if(m<.35){ /* troca de apoio: quadril desloca, tronco compensa, cabeça atrasa */
     var s=Math.random()<.5?-1:1;
