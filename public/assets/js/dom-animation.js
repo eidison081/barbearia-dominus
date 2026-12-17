@@ -484,6 +484,11 @@ function rigReact(name){if(!rigReady)return;rigSnapshot();rigClear();rigBreathe(
   }
 }
 
-window.DomAnim={react:react,point:point,wake:wake,armSleep:armSleep,state:function(){return{pose:state.pose,mode:state.mode};},init:init};
+/* Auditoria: lista animações vivas por camada (pose=wrappers, respiração=imagens).
+   Snapshot captura só wrappers; respiração nunca entra no rigFrom. */
+function debugAnimations(){var out={pose:{},respiracao:rigBreath.length,ritmo:breathDur};
+  Object.keys(rigWrap).forEach(function(k){out.pose[k]=rigWrap[k].getAnimations().length;});
+  var big=document.querySelector('#dom-big');out.big=big?big.getAnimations().length:0;return out;}
+window.DomAnim={react:react,point:point,wake:wake,armSleep:armSleep,state:function(){return{pose:state.pose,mode:state.mode};},debugAnimations:debugAnimations,init:init};
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
 })();
