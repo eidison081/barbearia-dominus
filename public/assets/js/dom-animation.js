@@ -193,7 +193,12 @@ function rigSnapshot(){rigFrom={};
   Object.keys(rigWrap).forEach(function(k){try{rigFrom[k]=getComputedStyle(rigWrap[k]).transform;}catch(e){}});
   var big=document.querySelector('#dom-big');
   if(big){try{rigFrom.__big=getComputedStyle(big).transform;}catch(e){}}}
+/* Cancela só POSE (wrappers das juntas + #dom-big). A respiração vive nas
+   IMAGENS (rigBreath) e NÃO é cancelada aqui de propósito: cancelar a cada
+   gesto reiniciaria a fase e daria salto visual. Ela só é trocada em
+   rigBreathe() quando o ritmo muda (dormir/acordar). */
 function rigClear(){rigTimers.forEach(clearTimeout);rigTimers=[];
+  rigBreath=rigBreath.filter(function(a){return a.playState!=='idle';});
   Object.keys(rigWrap).forEach(function(k){rigWrap[k].getAnimations().forEach(function(a){a.cancel();});});
   var big=document.querySelector('#dom-big');if(big)big.getAnimations().forEach(function(a){a.cancel();});}
 /* Anima uma junta partindo da pose atual (transição suave, sem corte). */
