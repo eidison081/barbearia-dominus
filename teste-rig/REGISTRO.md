@@ -6,7 +6,7 @@ Correção da auditoria das 15:58 — comparar maçãs com maçãs.
 - `index.html` — página de comparação; referencia `../public/assets/img/partes/*.png` (sem duplicar binários).
 - `teste-rig-dom.html` — mesma página autossuficiente (PNGs embutidos em base64), abrir direto no navegador, sem servidor.
 - `gerar.py` — gerador: extrai os gestos da produção e regenera os dois HTML. Rodar após qualquer mudança em `dom-animation.js` para o teste continuar fiel.
-- `previa.png` — prévia estática dos três rigs.
+- `previa.png` — prévia estática local (fora do GitHub).
 - `REGISTRO.md` — este registro.
 
 ## Fidelidade dos movimentos (ponto 1 da auditoria)
