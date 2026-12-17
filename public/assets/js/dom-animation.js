@@ -165,7 +165,7 @@ function rigLater(fn,ms){rigTimers.push(setTimeout(fn,ms));}
 function rigClear(){rigTimers.forEach(clearTimeout);rigTimers=[];
   Object.keys(rigEl).forEach(function(k){rigEl[k].getAnimations().forEach(function(a){a.cancel();});});
   var big=document.querySelector('#dom-big');if(big)big.getAnimations().forEach(function(a){a.cancel();});}
-function rigAnim(node,frames,dur,delay){if(reduced||!node)return;node.animate(frames,{duration:dur,delay:delay||0,easing:'cubic-bezier(.45,0,.35,1)',fill:'backwards'});}
+function rigAnim(node,frames,dur,delay,fill){if(reduced||!node)return;node.animate(frames,{duration:dur,delay:delay||0,easing:'cubic-bezier(.45,0,.35,1)',fill:fill||'backwards'});}
 function rigBreathe(){if(reduced||!rigReady)return;
   rigEl.tronco.animate([{transform:'scaleY(1)'},{transform:'scaleY(1.018) translateY(-1px)'},{transform:'scaleY(1)'}],{duration:state.pose==='dormir'?5200:3200,iterations:Infinity,easing:'ease-in-out'});
   rigEl.cabeca.animate([{transform:'rotate(0) translateY(0)'},{transform:'rotate(1.2deg) translateY(-2px)'},{transform:'rotate(0) translateY(0)'}],{duration:state.pose==='dormir'?5200:3200,delay:180,iterations:Infinity,easing:'ease-in-out'});}
@@ -205,7 +205,7 @@ function rigReact(name){if(!rigReady)return;rigClear();rigBreathe();
     rigAnim(rigEl['perna-dir'],[{transform:'rotate(0)'},{transform:'rotate(-7deg)'},{transform:'rotate(0)'}],1500);}
   else if(name==='pensar'){rigAnim(rigEl.cabeca,[{transform:'rotate(0)'},{transform:'rotate(8deg) translateY(3px)',offset:.3},{transform:'rotate(8deg) translateY(3px)',offset:.75},{transform:'rotate(0)'}],3200);
     rigAnim(rigEl['braco-esq'],[{transform:'rotate(0)'},{transform:'rotate(-16deg)'},{transform:'rotate(-16deg)'},{transform:'rotate(0)'}],3200,100);}
-  else if(name==='dormir'){rigAnim(rigEl.cabeca,[{transform:'rotate(0)'},{transform:'rotate(11deg) translateY(6px)'}],1800);
+  else if(name==='dormir'){rigAnim(rigEl.cabeca,[{transform:'rotate(0)'},{transform:'rotate(11deg) translateY(6px)'}],1800,0,'forwards');
     rigAnim(rigEl.tronco,[{transform:'scaleY(1)'},{transform:'scaleY(1.012)'}],2600);}
 }
 
