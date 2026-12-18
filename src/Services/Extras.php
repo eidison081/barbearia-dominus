@@ -4,13 +4,18 @@ use PDO;
 /* Módulos Dominus Completo (17/12/2026): fila, clube, preço dinâmico,
    previsão, relatório e recomendação do Dom vendedor. */
 class Extras {
- /* Código único com 6 dígitos (colisão praticamente nula + checagem no banco). */
+ /* Código único com 10 caracteres aleatórios + checagem no banco. */
  public static function uniqueCode(PDO $p,string $prefix,string $table): string {
   $table=in_array($table,['appointments','orders'],true)?$table:'orders';
-  for($i=0;$i<20;$i++){ $code=$prefix.random_int(100000,999999);
+  $chars='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  for($i=0;$i<20;$i++){ $rand=''; for($j=0;$j<10;$j++)$rand.=$chars[random_int(0,strlen($chars)-1)];
+   $code=$prefix.$rand;
    $q=$p->prepare("SELECT COUNT(*) FROM $table WHERE code=?"); $q->execute([$code]);
    if((int)$q->fetchColumn()===0) return $code; }
-  return $prefix.strtoupper(bin2hex(random_bytes(4))); }
+  return $prefix.strtoupper(bin2hex(random_bytes(5))); }
+ public static function sameOrigin(?string $origin,string $host,string $scheme='http'): bool {
+  if(!$origin) return true;
+  return rtrim($origin,'/')===$scheme.'://'.$host; }
  public static function level(int $points): array {
   if($points>=500) return ['name'=>'Dominus','icon'=>'♛','points'=>$points,'next'=>null,'progress'=>100,
    'benefit'=>'Corte grátis no aniversário, prioridade máxima e 20% na loja'];
@@ -39,6 +44,7 @@ class Extras {
   foreach($rows as $i=>&$r){ $r['position']=$i+1; $r['eta_min']=$eta; $r['duration']=$dur[$r['service']]??40;
    $eta+=$r['duration'];
    $r['alert']=$i===1?'Falta 1 pra ti! Prepara o estilo. ✂️':($i===0?'É a sua vez!':''); }
+  unset($r);
   return $rows;
  }
  /* Intervalos [início,fim): duração real do serviço/corte, almoço 12–13h e fechamento 20h. */
@@ -74,7 +80,7 @@ class Extras {
      ->execute([$row['phone'],$row['name'],'fila_espera',$msg,date('c')]);
    $p->prepare('INSERT INTO alerts(type,message,created_at) VALUES(?,?,?)')
      ->execute(['fila_espera','Vaga avisada na fila de espera: '.$row['name'].' '.date('d/m',strtotime($date)).' '.$time,date('c')]);
-   return ['id'=>(int)$row['id'],'name'=>$row['name'],'phone'=>$row['phone'],'message'=>$msg];
+   return ['id'=>(int)$row['id'],'name'=>$row['name'],'message'=>$msg]; // sem telefone no retorno/JSON
   }
   return null;
  }
@@ -87,8 +93,12 @@ class Extras {
   return $s->fetch()?:null;
  }
  /* Previsão: média histórica por dia da semana x faixa, com sugestão. */
- public static function forecast(PDO $p): array {
-  $rows=$p->query("SELECT date,time FROM appointments WHERE status='confirmado' AND date<date('now')")->fetchAll();
+ public static function todayRecife(): string {
+  return (new \DateTimeImmutable('now',new \DateTimeZone('America/Recife')))->format('Y-m-d'); }
+ public static function forecast(PDO $p,?string $today=null): array {
+  $today=$today?:self::todayRecife();
+  $q=$p->prepare("SELECT date,time FROM appointments WHERE status='confirmado' AND date<?");
+  $q->execute([$today]); $rows=$q->fetchAll();
   $grid=[];$days=['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'];
   foreach($rows as $r){ $d=(int)date('w',strtotime($r['date']));$h=(int)substr($r['time'],0,2);
    $band=$h<12?'manhã':($h<17?'tarde':'noite'); $grid[$d][$band]=($grid[$d][$band]??0)+1; }
@@ -100,20 +110,24 @@ class Extras {
   return ['grid'=>$grid,'days'=>$days,'max'=>$max,'peak'=>$peak,'weak'=>$weak,
    'suggestion'=>$weak?'Promoção relâmpago '.$weak['day'].' de '.$weak['band'].': Clube com −15% fora de pico pra encher a cadeira.':''];
  }
- public static function report(PDO $p): array {
+ public static function report(PDO $p,?string $today=null): array {
+  $today=$today?:self::todayRecife();
+  $since=date('Y-m-d',strtotime($today.' -13 days'));
   $rev=(float)$p->query("SELECT COALESCE(SUM(price),0) FROM appointments WHERE status='confirmado'")->fetchColumn();
   $sales=(float)$p->query('SELECT COALESCE(SUM(total),0) FROM orders')->fetchColumn();
   $n=(int)$p->query("SELECT COUNT(*) FROM appointments WHERE status='confirmado'")->fetchColumn();
-  $byDay=$p->query("SELECT date,COALESCE(SUM(price),0) v,COUNT(*) c FROM appointments
-   WHERE status='confirmado' AND date>=date('now','-13 days') GROUP BY date ORDER BY date")->fetchAll();
+  $bd=$p->prepare("SELECT date,COALESCE(SUM(price),0) v,COUNT(*) c FROM appointments
+   WHERE status='confirmado' AND date>=? AND date<=? GROUP BY date ORDER BY date");
+  $bd->execute([$since,$today]); $byDay=$bd->fetchAll();
   $topBarber=$p->query("SELECT b.name,COUNT(a.id) c,COALESCE(SUM(a.price),0) v FROM barbers b
    LEFT JOIN appointments a ON a.barber_id=b.id AND a.status='confirmado' GROUP BY b.id ORDER BY v DESC LIMIT 1")->fetch();
   $topService=$p->query("SELECT COALESCE('Corte '||ct.name,s.name) name,COUNT(*) c FROM appointments a
    JOIN services s ON s.id=a.service_id LEFT JOIN cuts ct ON ct.id=a.cut_id
    WHERE a.status='confirmado' GROUP BY 1 ORDER BY c DESC LIMIT 1")->fetch();
-  $today=(float)$p->query("SELECT COALESCE(SUM(price),0) FROM appointments WHERE status='confirmado' AND date=date('now')")->fetchColumn();
+  $tq=$p->prepare("SELECT COALESCE(SUM(price),0) FROM appointments WHERE status='confirmado' AND date=?");
+  $tq->execute([$today]); $todayRev=(float)$tq->fetchColumn();
   return ['revenue'=>$rev,'sales'=>$sales,'total'=>$rev+$sales,'appointments'=>$n,
    'ticket'=>$n?round($rev/$n,2):0,'byDay'=>$byDay,'topBarber'=>$topBarber,
-   'topService'=>$topService,'today'=>$today,'commissionToday'=>round($today*0.40,2)];
+   'topService'=>$topService,'today'=>$todayRev,'todayDate'=>$today,'commissionToday'=>round($todayRev*0.40,2)];
  }
 }

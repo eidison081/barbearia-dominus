@@ -47,3 +47,28 @@ do banco, checkout/agendamento em transação, fila pública sem telefone,
 upload de foto validado por conteúdo e `.htaccess` bloqueando arquivos de
 desenvolvimento/dados. JS continua inline porque a hospedagem gratuita
 retorna 403 para `.js` externo.
+
+## Auditoria 10 blocos (18/12/2026)
+- Identidade por telefone: cliente existente só revela histórico, Clube,
+  créditos e notificações após código de 6 dígitos (tabela
+  `phone_verifications`, expira em 10 min, máx. 5 tentativas). Na demo o
+  código aparece na conversa; em produção deve ir por WhatsApp/SMS.
+- Créditos, Clube, aniversário e retorno só com telefone verificado e
+  valores lidos do banco; estado enviado pelo navegador não é fonte.
+- Cancelar/remarcar exige telefone verificado igual ao do agendamento;
+  código com 10 caracteres aleatórios e limite de tentativas na sessão.
+- `/api/avisos` exige sessão verificada; `/api/painel/mover` não retorna
+  telefone; Painel/TV mascaram telefones.
+- Seed/normalização rodam uma vez (`meta.seed_version`); edições da Teia
+  persistem. Datas de relatório/previsão usam America/Recife; janela de
+  agendamento única de 30 dias.
+- JS continua inline: testado na hospedagem gratuita em 17/12/2026, que
+  retorna 403 para `.js` externo direto; por isso a CSP mantém
+  `'unsafe-inline'` em `script-src`. Favicons existem em
+  `public/assets/` e `public/assets/img/`.
+
+### Rotas públicas da demo (sem senha, de propósito)
+Página, catálogo, loja, fila, avaliações, simulador e fluxo do Dom são
+públicos para o professor avaliar. Painel, Teia e Modo TV também ficam
+abertos nesta demonstração (link no rodapé), com dados simulados e
+telefones mascarados — não usar assim em produção.

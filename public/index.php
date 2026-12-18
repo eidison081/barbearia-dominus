@@ -27,18 +27,23 @@ $money=fn($v)=>'R$ '.number_format((float)$v,2,',','.');
 $e=fn($v)=>htmlspecialchars((string)$v,ENT_QUOTES,'UTF-8');
 $csrfOk=hash_equals($_SESSION['csrf'],$_SERVER['HTTP_X_CSRF_TOKEN']??'');
 $sameOrigin=true;
-if(!empty($_SERVER['HTTP_ORIGIN'])){ $sameOrigin=parse_url($_SERVER['HTTP_ORIGIN'],PHP_URL_HOST)===($_SERVER['HTTP_HOST']??''); }
+if(!empty($_SERVER['HTTP_ORIGIN'])){
+ $scheme=(!empty($_SERVER['HTTPS'])&&$_SERVER['HTTPS']!=='off')?'https':'http';
+ $sameOrigin=Extras::sameOrigin($_SERVER['HTTP_ORIGIN'],$_SERVER['HTTP_HOST']??'',$scheme); }
 if(str_starts_with($uri,'/api/')&&$method==='POST'&&(!$csrfOk||!$sameOrigin)){
  $json(['ok'=>false,'error'=>'Sessão expirada. Recarrega a página e tenta de novo.'],403); exit; }
 $timesAll=['09:00','10:00','11:00','13:00','14:00','15:00','16:00','17:00','18:00','19:00'];
 $validDate=function($date){ if(!is_string($date))return false;
  $d=DateTime::createFromFormat('Y-m-d',$date);
- return $d&&$d->format('Y-m-d')===$date&&$date>=date('Y-m-d')&&$date<=date('Y-m-d',strtotime('+60 days')); };
+ return $d&&$d->format('Y-m-d')===$date&&$date>=date('Y-m-d')&&$date<=date('Y-m-d',strtotime('+'.Flow::MAX_BOOKING_DAYS.' days')); };
 
 if($uri==='/api/flow'){ if($method!=='POST'){$json(['ok'=>false],405);exit;}
  $state=is_array($body['state']??null)?$body['state']:[];
- $json((new Flow())->handle($state,mb_substr(trim((string)($body['input']??'')),0,500),
-  mb_substr((string)($body['choice']??''),0,80))); exit; }
+ $flow=new Flow();
+ $result=$flow->handle($state,mb_substr(trim((string)($body['input']??'')),0,500),
+  mb_substr((string)($body['choice']??''),0,80));
+ if($flow->isVerified($result['state'])) $_SESSION['verified_phone']=$result['state']['verified_phone'];
+ $json($result); exit; }
 if($uri==='/api/teia'){ $json(['nodes'=>$p->query('SELECT slug,type,title,message,options,x,y,passes,clicks FROM flow_nodes')->fetchAll(),
  'versions'=>$p->query('SELECT id,label,created_at FROM flow_versions ORDER BY id DESC LIMIT 20')->fetchAll()]); exit; }
 if($uri==='/api/teia/save'){ $slug=(string)($body['slug']??''); $msg=trim((string)($body['message']??''));
@@ -86,6 +91,8 @@ if($uri==='/api/checkout'){ if($method!=='POST'){$json(['ok'=>false],405);exit;}
 
 if($uri==='/api/avisos'){ $phone=preg_replace('/\D/','',(string)($_GET['phone']??''));
  if(strlen($phone)<10){$json(['ok'=>false,'error'=>'Telefone inválido'],422);exit;}
+ if(($_SESSION['verified_phone']??'')!==$phone){
+  $json(['ok'=>false,'error'=>'Verificação de telefone necessária.'],403);exit;}
  $q=$p->prepare('SELECT type,message,created_at,seen FROM notifications WHERE phone=? ORDER BY id DESC LIMIT 20');
  $q->execute([$phone]); $json(['ok'=>true,'avisos'=>$q->fetchAll()]); exit; }
 if($uri==='/api/fila'){
@@ -106,10 +113,14 @@ if($uri==='/api/fila'){
   $json(['ok'=>true,'me'=>$me,'queue'=>$q]); exit; }
  $json(['queue'=>Extras::queue($p)]); exit; }
 if($uri==='/api/fila/avancar'){ if($method!=='POST'){$json(['ok'=>false],405);exit;}
- $cur=$p->query("SELECT id FROM queue_entries WHERE status='na-cadeira' ORDER BY id LIMIT 1")->fetchColumn();
- if($cur)$p->prepare("UPDATE queue_entries SET status='atendido' WHERE id=?")->execute([$cur]);
- $next=$p->query("SELECT id FROM queue_entries WHERE status='aguardando' ORDER BY id LIMIT 1")->fetchColumn();
- if($next)$p->prepare("UPDATE queue_entries SET status='na-cadeira' WHERE id=?")->execute([$next]);
+ $p->exec('BEGIN IMMEDIATE');
+ try{
+  $cur=$p->query("SELECT id FROM queue_entries WHERE status='na-cadeira' ORDER BY id LIMIT 1")->fetchColumn();
+  if($cur)$p->prepare("UPDATE queue_entries SET status='atendido' WHERE id=?")->execute([$cur]);
+  $next=$p->query("SELECT id FROM queue_entries WHERE status='aguardando' ORDER BY id LIMIT 1")->fetchColumn();
+  if($next)$p->prepare("UPDATE queue_entries SET status='na-cadeira' WHERE id=?")->execute([$next]);
+  $p->exec('COMMIT');
+ }catch(Throwable $ex){ $p->exec('ROLLBACK'); $json(['ok'=>false,'error'=>'Não deu pra avançar a fila.'],500); exit; }
  $json(['ok'=>true,'queue'=>Extras::queue($p)]); exit; }
 if($uri==='/api/painel/mover'){ if($method!=='POST'){$json(['ok'=>false],405);exit;}
  $id=(int)($body['id']??0);$time=(string)($body['time']??'');
@@ -176,7 +187,7 @@ if($uri==='/avaliacoes'){ head('Avaliações com foto'); ?>
 <option value="3">⭐⭐⭐</option><option value="2">⭐⭐</option><option value="1">⭐</option></select>
 <select name="cut_name" aria-label="Corte"><?php $cutsAll=$p->query('SELECT name FROM cuts ORDER BY popularity DESC')->fetchAll();
 foreach($cutsAll as $c):?><option><?=$e($c['name'])?></option><?php endforeach;?></select></p>
-<p><input name="comment" placeholder="O que tu mais curtiu?" aria-label="Comentário" style="width:100%"></p>
+<p><input name="comment" placeholder="O que tu mais curtiu?" aria-label="Comentário" class="full-input"></p>
 <p><label>📸 Foto do corte <input type="file" id="rate-photo" accept="image/*"></label></p>
 <button class="btn gold" type="submit">Publicar avaliação</button><p id="rate-msg" role="status"></p></form>
 <div class="gallery-grid" id="gallery"><?php $gal=$p->query("SELECT * FROM ratings WHERE photo IS NOT NULL ORDER BY id DESC LIMIT 12")->fetchAll();
@@ -469,12 +480,12 @@ if($uri==='/painel'){ head('Painel do dono');
 <div class="card"><h3>🚨 Alertas</h3><p class="price"><?=count($alerts)?></p></div></div>
 <?php foreach($alerts as $a):?><div class="alert">🚨 <?=htmlspecialchars($a['message'])?> <small><?=htmlspecialchars(substr($a['created_at'],0,16))?></small></div><?php endforeach;?>
 <h3>Faturamento por barbeiro <small>(simulado)</small></h3><?php foreach($byBarber as $r):?><p><?=htmlspecialchars($r['name'])?> — <?=$e($r['c'])?> cortes · <?=$money($r['v'])?></p>
-<div style="background:#241a0e;border-radius:8px;height:18px"><div style="height:18px;border-radius:8px;background:linear-gradient(90deg,#d4a72c,#f3c94f);width:<?=round(100*$r['v']/$max)?>%"></div></div><?php endforeach;?>
+<div class="bar-track"><div class="bar-fill" style="width:<?=round(100*$r['v']/$max)?>%"></div></div><?php endforeach;?>
 <h3>✂️ Cortes mais pedidos</h3><?php $topCuts=$p->query("SELECT c.name,c.popularity+COUNT(a.id) total FROM cuts c LEFT JOIN appointments a ON a.cut_id=c.id AND a.status='confirmado' GROUP BY c.id ORDER BY total DESC LIMIT 5")->fetchAll();
  $maxCut=max(1,...array_map(fn($r)=>(int)$r['total'],$topCuts)); foreach($topCuts as $r):?>
 <p><?=htmlspecialchars($r['name'])?> — <?=$e($r['total'])?> pedidos</p>
-<div style="background:#241a0e;border-radius:8px;height:18px"><div style="height:18px;border-radius:8px;background:linear-gradient(90deg,#d4a72c,#f3c94f);width:<?=round(100*$r['total']/$maxCut)?>%"></div></div><?php endforeach;?>
-<h3>Agenda</h3><div style="overflow:auto"><table><tr><th>Código</th><th>Cliente</th><th>Serviço</th><th>Barbeiro</th><th>Quando</th><th>Valor</th></tr>
+<div class="bar-track"><div class="bar-fill" style="width:<?=round(100*$r['total']/$maxCut)?>%"></div></div><?php endforeach;?>
+<h3>Agenda</h3><div class="table-scroll"><table><tr><th>Código</th><th>Cliente</th><th>Serviço</th><th>Barbeiro</th><th>Quando</th><th>Valor</th></tr>
 <?php foreach($apps as $a):?><tr><td><?=$e($a['code'])?></td><td><?=htmlspecialchars($a['client_name'])?></td><td><?=$e($a['sn'])?></td><td><?=$e($a['bn'])?></td><td><?=date('d/m',strtotime($a['date']))?> <?=$e($a['time'])?></td><td><?=$money($a['price'])?></td></tr><?php endforeach;?></table></div>
 <h3>Estoque</h3><table><tr><th>Produto</th><th>Estoque</th><th>Preço</th></tr>
 <?php foreach($products as $pr):?><tr><td><?=$e($pr['emoji'])?> <?=htmlspecialchars($pr['name'])?></td><td><?=$pr['stock']<=3?'<span class="badge">⚠️ '.$pr['stock'].'</span>':$pr['stock']?></td><td><?=$money($pr['price'])?></td></tr><?php endforeach;?></table>
@@ -500,7 +511,7 @@ byDay.forEach((d,i)=>{const h=200*(+d.v)/max,x=30+i*62;g.fillRect(x,225-h,42,h);
 <p>Pico histórico: <strong><?=$e($fc['peak']['day'])?> de <?=$e($fc['peak']['band'])?></strong>.
 Hora fraca: <strong><?=$e($fc['weak']['day'])?> de <?=$e($fc['weak']['band'])?></strong>.
 Sugestão do Dom: <?=htmlspecialchars($fc['suggestion'])?></p>
-<div style="overflow:auto"><table><tr><th>Dia</th><th>Manhã</th><th>Tarde</th><th>Noite</th></tr>
+<div class="table-scroll"><table><tr><th>Dia</th><th>Manhã</th><th>Tarde</th><th>Noite</th></tr>
 <?php for($d=1;$d<=6;$d++):?><tr><td><?=$fc['days'][$d]?></td>
 <?php foreach(['manhã','tarde','noite'] as $band):$v=$fc['grid'][$d][$band]??0;?>
 <td><span class="heat" style="opacity:<?=0.25+0.75*$v/$fc['max']?>"><?=$e($v)?></span></td><?php endforeach;?></tr><?php endfor;?></table></div>
@@ -557,10 +568,10 @@ $notifs=$p->query('SELECT * FROM notifications ORDER BY id DESC LIMIT 8')->fetch
 <?php foreach($clients as $c): $sumido=$c['last_visit']&&strtotime($c['last_visit'])<strtotime('-30 days'); $aniv=$c['birthday']===date('m-d');?>
 <tr><td><?=htmlspecialchars($c['name'])?></td><td><?=htmlspecialchars($c['tags'])?><?=$aniv?' <span class="badge">🎂 hoje</span>':''?><?=$sumido?' <span class="badge">sumido</span>':''?></td>
 <td><?php $lv=Extras::level((int)($c['club_points']??0)); echo $c['club']?$lv['icon'].' '.$lv['name'].' ('.$lv['points'].' pts)':'—'; ?></td><td><?=$e($c['credits'])?></td><td><?=$c['last_visit']?date('d/m/Y',strtotime($c['last_visit'])):'—'?></td>
-<td><a href="https://wa.me/55<?=preg_replace('/\D/','',$c['phone'])?>?text=<?=urlencode($aniv?'Feliz aniversário, '.$c['name'].'! 🎂 A Dominus tem um presente pra ti.':'Fala, '.$c['name'].'! Sentimos sua falta na Dominus. Bora agendar? ✂️')?>" target="_blank" rel="noopener">Mensagem pronta</a></td></tr><?php endforeach;?></table>
+<td><span class="masked-phone">****-<?=htmlspecialchars(substr(preg_replace('/\D/','',$c['phone']),-4))?></span> <small>(número mascarado na demo)</small></td></tr><?php endforeach;?></table>
 </section><?php foot($cfg); exit; }
 if($uri==='/teia'){ head('Teia do fluxo'); ?>
-<section style="padding:1.2rem;max-width:1500px;margin:auto"><h2>Teia <em>do fluxo</em> 🕸️</h2>
+<section class="teia-head"><h2>Teia <em>do fluxo</em> 🕸️</h2>
 <p>Arrasta os blocos, clica pra editar a mensagem do Dom e salva: o fluxo real obedece na hora. Testa na conversa do Dom e vê o caminho <strong>acender em dourado</strong>. Blocos mais usados brilham mais.</p>
 <div class="teia-tools"><button class="btn" id="zoom-in">Zoom +</button><button class="btn" id="zoom-out">Zoom −</button>
 <input id="search" placeholder="🔎 Buscar bloco" aria-label="Buscar bloco">

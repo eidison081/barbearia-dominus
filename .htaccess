@@ -1,7 +1,8 @@
 RewriteEngine On
 # F2: nunca servir arquivos de desenvolvimento/dados pela web
 RewriteRule (^|/)(\.env.*|\.git.*|.*\.sqlite(-wal|-shm)?|.*\.md|composer\.(json|lock))$ - [F,L]
-RewriteRule ^(database|storage|src|views|tests|ferramentas)(/|$) - [F,L]
+RewriteRule ^(database|storage|src|views|tests|ferramentas|teste-rig)(/|$) - [F,L]
+RewriteRule \.py$ - [F,L]
 RewriteRule ^config\.php$ - [F,L]
 RewriteRule ^assets/(.*)$ public/assets/$1 [L]
 RewriteRule ^$ public/index.php [L]

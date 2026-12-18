@@ -2,12 +2,13 @@
 namespace Dominus\Services;
 use Dominus\Models\Db; use PDO;
 class Flow {
+ public const MAX_BOOKING_DAYS=30;
  private PDO $p; public array $visited=[];
  function __construct(){ $this->p=Db::pdo(); }
  function node(string $slug): array { $s=$this->p->prepare('SELECT * FROM flow_nodes WHERE slug=?');$s->execute([$slug]);$n=$s->fetch(); if(!$n) throw new \Exception("bloco $slug"); $n['options']=json_decode($n['options'],true)?:[]; return $n; }
  function hit(string $slug,string $click=''): void { $this->visited[]=$slug; $this->p->prepare('UPDATE flow_nodes SET passes=passes+1 WHERE slug=?')->execute([$slug]);
   if($click!==''){ $n=$this->node($slug); $c=json_decode($n['clicks'],true)?:[]; $c[$click]=($c[$click]??0)+1; $this->p->prepare('UPDATE flow_nodes SET clicks=? WHERE slug=?')->execute([json_encode($c,JSON_UNESCAPED_UNICODE),$slug]); } }
- function render(string $msg,array $st): string { $map=['{nome}'=>$st['name']??'campeão','{servico}'=>$st['service_name']??'','{barbeiro}'=>$st['barber_name']??'','{horario}'=>$st['when']??'','{codigo}'=>$st['code']??'','{total}'=>isset($st['total'])?'R$ '.number_format($st['total'],2,',','.'):'','{creditos}'=>$st['credits']??0];
+ function render(string $msg,array $st): string { $map=['{nome}'=>$st['name']??'campeão','{servico}'=>$st['service_name']??'','{barbeiro}'=>$st['barber_name']??'','{horario}'=>$st['when']??'','{codigo}'=>$st['code']??'','{total}'=>isset($st['total'])?'R$ '.number_format($st['total'],2,',','.'):'','{creditos}'=>($vc=$this->verifiedClient($st))?(int)$vc['credits']:0];
   return strtr($msg,$map); }
  function say(string $slug,array $st): string { $n=$this->node($slug); $this->hit($slug); return $this->render($n['message'],$st); }
  function opts(string $slug): array { $o=array_map(fn($o)=>['label'=>$o[0],'value'=>$o[1]],$this->node($slug)['options']);
@@ -32,7 +33,9 @@ class Flow {
    $score[]=['cut'=>$c,'score'=>$sc]; }
   usort($score,fn($a,$b)=>$b['score']<=>$a['score']?:$b['cut']['popularity']<=>$a['cut']['popularity']); return $score; }
  function validDate(string $date): bool { $d=\DateTime::createFromFormat('Y-m-d',$date);
-  return $d&&$d->format('Y-m-d')===$date&&$date>=date('Y-m-d')&&$date<=date('Y-m-d',strtotime('+30 days'))&&(int)$d->format('w')!==0; }
+  $today=Extras::todayRecife();
+  return $d&&$d->format('Y-m-d')===$date&&$date>=$today
+   &&$date<=date('Y-m-d',strtotime($today.' +'.self::MAX_BOOKING_DAYS.' days'))&&(int)$d->format('w')!==0; }
  function durationFor(array $st): int {
   if(!empty($st['cut_id'])){ $q=$this->p->prepare('SELECT duration FROM cuts WHERE id=?');$q->execute([(int)$st['cut_id']]);
    if($d=$q->fetchColumn()) return (int)$d; }
@@ -51,8 +54,8 @@ class Flow {
   $base=(float)($sq->fetchColumn()?:45);
   if(!empty($st['cut_id'])){ $cq=$this->p->prepare('SELECT price FROM cuts WHERE id=?');$cq->execute([(int)$st['cut_id']]);
    if($v=$cq->fetchColumn()) $base=(float)$v; }
-  $cli=!empty($st['phone'])?$this->clientByPhone((string)$st['phone']):null;
-  $club=$cli?(bool)$cli['club']:!empty($st['club']);
+  $cli=$this->verifiedClient($st); // benefícios pessoais só com telefone verificado
+  $club=$cli?(bool)$cli['club']:false;
   $dyn=Extras::dynamicPrice($base,$time,$club); $price=$dyn['price']; $labels=[];
   if($dyn['label']) $labels[]=$dyn['label'];
   $date=(string)($st['date']??date('Y-m-d')); $pct=0;$pctLabel='';$claims=[];
@@ -62,11 +65,12 @@ class Flow {
   if($cli&&!empty($cli['last_visit'])&&strtotime($cli['last_visit'])<strtotime($date.' -30 days')){
    if(!$this->claimed($st['phone'],'retorno',$cli['last_visit'])&&15>$pct){
     $pct=15;$pctLabel='💈 retorno +30 dias −15%';$claims=[['retorno',$cli['last_visit']]];} }
-  if(!empty($st['referral_code'])&&15>$pct){ $pct=15;$pctLabel='🎁 indicação −15%';$claims=[]; }
+  if(!empty($st['referral_code'])&&15>$pct&&!$this->referralError($st,strtoupper((string)$st['referral_code']))){
+   $pct=15;$pctLabel='🎁 indicação −15%';$claims=[]; }
   if($pct>0){ $price=round($price*(100-$pct)/100,2); $labels[]=$pctLabel; }
   $credit=0;
   if(!empty($st['use_credit'])){
-   $have=$cli?(int)$cli['credits']:(int)($st['credits']??0);
+   $have=$cli?(int)$cli['credits']:0; // $st['credits'] do navegador nunca é fonte
    if($have>0){ $credit=min(45.0,$price); $price=round($price-$credit,2);
     $labels[]='👑 1 crédito −R$ '.number_format($credit,2,',','.'); } }
   return ['base'=>$base,'price'=>$price,'labels'=>$labels,'claims'=>$claims,
@@ -75,12 +79,101 @@ class Flow {
   $q=$this->p->prepare('SELECT COUNT(*) FROM benefit_claims WHERE phone=? AND kind=? AND ref=?');
   $q->execute([$phone,$kind,$ref]); return (int)$q->fetchColumn()>0; }
  function clientByPhone(string $phone): ?array { $s=$this->p->prepare('SELECT * FROM clients WHERE phone=?');$s->execute([$phone]);return $s->fetch()?:null; }
+ function normalizePhone(string $raw): string { $ph=preg_replace('/\D/','',$raw);
+  if(strlen($ph)>=12&&str_starts_with($ph,'55')) $ph=substr($ph,2); return $ph; }
+ public function isVerified(array $st): bool {
+  $phone=$this->normalizePhone((string)($st['phone']??''));
+  if($phone===''||($st['verified_phone']??'')!==$phone||empty($st['verified_token'])) return false;
+  $q=$this->p->prepare('SELECT token_hash,token_expires_at FROM phone_verifications WHERE phone=?');
+  $q->execute([$phone]); $r=$q->fetch();
+  return $r&&$r['token_hash']&&hash_equals($r['token_hash'],hash('sha256',(string)$st['verified_token']))
+   &&strtotime($r['token_expires_at'])>time(); }
+ function verifiedClient(array $st): ?array {
+  return $this->isVerified($st)?$this->clientByPhone($this->normalizePhone((string)$st['phone'])):null; }
+ /* DEMO: sem provedor de SMS/WhatsApp, o código é exibido na própria conversa.
+    Em produção, enviar por canal externo e nunca mostrar na tela. */
+ private function startVerify(array $st,string $pending,array $prefix=[]): array {
+  $phone=$this->normalizePhone((string)($st['phone']??''));
+  $code=str_pad((string)random_int(0,999999),6,'0',STR_PAD_LEFT);
+  $this->p->prepare('INSERT INTO phone_verifications(phone,code_hash,expires_at,attempts)
+   VALUES(?,?,?,0) ON CONFLICT(phone) DO UPDATE SET code_hash=excluded.code_hash,
+   expires_at=excluded.expires_at,attempts=0')
+   ->execute([$phone,hash('sha256',$code),date('c',time()+600)]);
+  $st['phone']=$phone;$st['pending_after_verify']=$pending;$st['step']='verify_code';
+  unset($st['verified_phone'],$st['verified_token']);
+  return $this->out(array_merge($prefix,['Pra proteger teus dados, confirma o código de 6 dígitos. '
+   .'(Demonstração: código '.$code.' — em produção ele iria por WhatsApp/SMS.)']),[],$st,'pensar'); }
+ private function afterVerified(array $st): array {
+  $pending=$st['pending_after_verify']??'menu'; unset($st['pending_after_verify']);
+  if($pending==='cancel') return $this->doCancel($st,(string)($st['pending_code']??''));
+  if($pending==='reschedule') return $this->doRescheduleStart($st,(string)($st['pending_code']??''));
+  if(in_array($pending,['club_join','club_use','indicacao'],true)) return $this->choice($st,$pending,'menu');
+  $msgs=[];$phone=$st['phone'];
+  $nt=$this->p->prepare('SELECT * FROM notifications WHERE phone=? AND seen=0 ORDER BY id');
+  $nt->execute([$phone]);
+  foreach($nt->fetchAll() as $n){ $msgs[]=$n['message'];
+   $this->p->prepare('UPDATE notifications SET seen=1 WHERE id=?')->execute([$n['id']]); }
+  $cli=$this->clientByPhone($phone);
+  if($cli){ $st['name']=$cli['name'];
+   $bname=''; foreach($this->barbers() as $b) if($b['id']==$cli['barber_id'])$bname=$b['name'];
+   $lvl=Extras::level((int)($cli['club_points']??0));
+   $msgs[]='Te reconheci, '.$st['name'].'! 👑 Último serviço: '.$cli['last_service'].' com '.$bname
+    .'. Clube '.$lvl['icon'].' '.$lvl['name'].' ('.$lvl['points'].' pts).';
+   if(($cli['birthday']??'')===date('m-d')) $msgs[]='🎂 Feliz aniversário! Agendando pra hoje, tu ganha 20% de desconto aplicado no preço. Aproveita!';
+   elseif(!empty($cli['last_visit'])&&strtotime($cli['last_visit'])<strtotime('-30 days'))
+    $msgs[]='Sentimos tua falta! Faz mais de 30 dias: teu próximo agendamento tem 15% de retorno aplicado no preço. ✂️';
+   if(!empty($cli['last_cut_slug'])&&empty($st['cut_id'])){
+    $usual=$this->cutBySlug($cli['last_cut_slug']);
+    if($usual){ $st['step']='menu';
+     return $this->out(array_merge($msgs,['Teu corte de sempre é '.$usual['name'].'. Repete ele ou varia hoje?']),
+      [['✂️ Repetir '.$usual['name'],'cut:'.$usual['slug']],['Ver catálogo','cortes'],['Menu','menu']],$st,'joinha'); } } }
+  if(!empty($st['cut_id'])){ $st['step']='barber';
+   $msgs[]='Tu escolheu '.$st['cut_name'].'. ✂️ '.$this->say('barbeiro',$st);
+   return $this->out($msgs,$this->barberOpts(),$st,'apontar'); }
+  $msgs[]=$this->say('promo',$st); $st['step']='menu';
+  return $this->out($msgs,$this->opts('menu'),$st,'acenar'); }
+ private function doCancel(array $st,string $code): array {
+  $aq=$this->p->prepare("SELECT * FROM appointments WHERE code=? AND status='confirmado'");
+  $aq->execute([$code]);$appt=$aq->fetch();
+  if(!$appt){ $st['step']='menu';
+   return $this->out(['Não achei agendamento ativo com esse código. Confere aí?'],$this->opts('menu'),$st,'pensar'); }
+  if(!$this->isVerified($st)||$this->normalizePhone((string)$appt['phone'])!==$st['verified_phone']){
+   $st['step']='menu';
+   return $this->out(['Esse agendamento não é do telefone verificado. Cancelamento recusado. 🔒'],
+    $this->opts('menu'),$st,'pensar'); }
+  $this->p->prepare("UPDATE appointments SET status='cancelado' WHERE id=?")->execute([$appt['id']]);
+  $msgs=["Agendamento $code cancelado. Quando quiser, agenda de novo comigo. ✂️"];
+  $notified=Extras::notifyWaitlist($this->p,(int)$appt['barber_id'],$appt['date'],$appt['time']);
+  if($notified) $msgs[]='A vaga liberada já foi avisada pra '.$notified['name'].', que tava na fila de espera. 🔔';
+  unset($st['pending_code']); $st['step']='menu';
+  return $this->out($msgs,$this->opts('menu'),$st,'joinha'); }
+ private function doRescheduleStart(array $st,string $code): array {
+  $aq=$this->p->prepare("SELECT a.*,COALESCE('Corte '||ct.name,s.name) sn,b.name bn FROM appointments a
+   JOIN services s ON s.id=a.service_id LEFT JOIN cuts ct ON ct.id=a.cut_id JOIN barbers b ON b.id=a.barber_id
+   WHERE a.code=? AND a.status='confirmado'");$aq->execute([$code]);$appt=$aq->fetch();
+  if(!$appt){ $st['step']='menu';
+   return $this->out(['Não achei agendamento ativo com esse código. Confere aí?'],$this->opts('menu'),$st,'pensar'); }
+  if(!$this->isVerified($st)||$this->normalizePhone((string)$appt['phone'])!==$st['verified_phone']){
+   $st['step']='menu';
+   return $this->out(['Esse agendamento não é do telefone verificado. Remarcação recusada. 🔒'],
+    $this->opts('menu'),$st,'pensar'); }
+  $st['reschedule_id']=(int)$appt['id'];$st['reschedule_code']=$code;
+  $st['service_id']=(int)$appt['service_id'];$st['service_name']=$appt['sn'];
+  $st['cut_id']=$appt['cut_id']?(int)$appt['cut_id']:null;
+  $st['barber_id']=(int)$appt['barber_id'];$st['barber_name']=$appt['bn'];
+  unset($st['date'],$st['time'],$st['pending_code']);
+  $st['step']='day'; $opts=[];
+  for($i=0;$i<7;$i++){ $d=strtotime("+$i days"); if(date('w',$d)==='0')continue;
+   $opts[]=['label'=>ucfirst($this->weekday($d)).' '.date('d/m',$d),'value'=>'day:'.date('Y-m-d',$d)]; }
+  return $this->out(['Achei: '.$appt['sn'].' com '.$appt['bn'].', '.date('d/m',strtotime($appt['date']))
+   .' às '.$appt['time'].'. Pra qual dia tu quer remarcar?'],$opts,$st,'apontar'); }
+
 
  public function handle(array $st,string $input,string $choice): array {
   $msgs=[];$options=[];$pose='acenar';$step=$st['step']??'start';
   $txt=mb_strtolower(trim($input));
   // texto livre inteligente
-  if($input!=='' && !in_array($step,['phone','rating_comment','referral_code','reschedule_code','cancel_code'],true) && !($step==='name' && !str_contains($input,'?') && mb_strlen(trim($input))<=30)){
+  if($input!=='' && !in_array($step,['phone','verify_code','verify_phone_input','rating_comment','referral_code','reschedule_code','cancel_code'],true) && !($step==='name' && !str_contains($input,'?') && mb_strlen(trim($input))<=30)){
 
    // conversa solta: o Dom responde perguntas do dia a dia
    $menuOpts=$this->opts('menu');
@@ -110,8 +203,8 @@ class Flow {
    if(preg_match('/você é (um )?robô|voce e robo|é ia|inteligência artificial/',$txt)){
      $msgs[]='Sou o Dom, mascote digital da Dominus. 🤖✂️ Não corto cabelo de verdade, mas agendo, recomendo corte e nunca te deixo na mão.';
      $st['step']='menu'; return $this->out($msgs,$menuOpts,$st,'pensar'); }
-   if(preg_match('/remarcar|reagendar|trocar (o )?hor[aá]rio/',$txt)){ $msgs[]='Bora remarcar! Me passa o código do agendamento (ex.: DOM-123456).'; $st['step']='reschedule_code'; return $this->out($msgs,[['Voltar ao menu','menu']],$st,'pensar'); }
-   if(preg_match('/cancelar/',$txt)){ $msgs[]='Sem problema! Me passa o código do agendamento (ex.: DOM-123456) que eu cancelo.'; $st['step']='cancel_code'; return $this->out($msgs,[['Voltar ao menu','menu']],$st,'pensar'); }
+   if(preg_match('/remarcar|reagendar|trocar (o )?hor[aá]rio/',$txt)){ $msgs[]='Bora remarcar! Me passa o código do agendamento (ex.: DOM-AB12CD34EF).'; $st['step']='reschedule_code'; return $this->out($msgs,[['Voltar ao menu','menu']],$st,'pensar'); }
+   if(preg_match('/cancelar/',$txt)){ $msgs[]='Sem problema! Me passa o código do agendamento (ex.: DOM-AB12CD34EF) que eu cancelo.'; $st['step']='cancel_code'; return $this->out($msgs,[['Voltar ao menu','menu']],$st,'pensar'); }
    if(preg_match('/indeciso|qual corte|quiz|recomenda|n[aã]o sei/',$txt)){ return $this->quizStart($st); }
    $cut=$this->findCut($txt);
    if($cut && preg_match('/quero|agendar|cortar|corte|s[aá]bado|amanh[aã]|hoje|manh[aã]|tarde/',$txt)){
@@ -154,61 +247,73 @@ class Flow {
      $st['name']=mb_substr(ucwords(mb_strtolower(trim($input))),0,60)?:'Campeão'; $msgs[]='Prazer, '.$st['name'].'! Me passa seu WhatsApp (só números) pra eu lembrar de ti nas próximas.';
      $st['step']='phone'; return $this->out($msgs,[],$st,'joinha');
    case 'phone':
-     $st['phone']=preg_replace('/\D/','',$input);
-     if(strlen($st['phone'])>=12&&str_starts_with($st['phone'],'55')) $st['phone']=substr($st['phone'],2);
+     $st['phone']=$this->normalizePhone($input);
      if(!preg_match('/^[1-9][0-9]9?[0-9]{8}$/',$st['phone'])||strlen($st['phone'])<10){
       $st['step']='phone';
       return $this->out(['Esse WhatsApp não parece válido 😬 Manda DDD + número, só dígitos (ex.: 81999990001).'],[],$st,'pensar'); }
+     $pending=$st['pending_after_verify']??'menu';
+     if($this->isVerified($st)) return $this->afterVerified($st);
      $cli=$this->clientByPhone($st['phone']);
-     $nt=$this->p->prepare('SELECT * FROM notifications WHERE phone=? AND seen=0 ORDER BY id');
-     $nt->execute([$st['phone']]);
-     foreach($nt->fetchAll() as $n){ $msgs[]=$n['message'];
-      $this->p->prepare('UPDATE notifications SET seen=1 WHERE id=?')->execute([$n['id']]); }
-     if($cli){ $st['name']=$cli['name']; $st['credits']=(int)$cli['credits']; $st['club']=(int)$cli['club'];
-       $bname=''; foreach($this->barbers() as $b) if($b['id']==$cli['barber_id'])$bname=$b['name'];
-       $lvl=Extras::level((int)($cli['club_points']??0)); $st['club_level']=$lvl['name'];$st['club_points']=$lvl['points'];
-       $msgs[]='Te reconheci, '.$st['name'].'! 👑 Último serviço: '.$cli['last_service'].' com '.$bname.'. Clube '.$lvl['icon'].' '.$lvl['name'].' ('.$lvl['points'].' pts).';
-       if(($cli['birthday']??'')===date('m-d')) $msgs[]='🎂 Feliz aniversário! Agendando pra hoje, tu ganha 20% de desconto aplicado no preço. Aproveita!';
-       elseif(!empty($cli['last_visit'])&&strtotime($cli['last_visit'])<strtotime('-30 days'))
-        $msgs[]='Sentimos tua falta! Faz mais de 30 dias: teu próximo agendamento tem 15% de retorno aplicado no preço. ✂️';
-       if(!empty($cli['last_cut_slug'])&&empty($st['cut_id'])){
-        $usual=$this->cutBySlug($cli['last_cut_slug']);
-        if($usual){ $st['step']='menu';
-         return $this->out(array_merge($msgs,['Teu corte de sempre é '.$usual['name'].'. Repete ele ou varia hoje?']),
-          [['✂️ Repetir '.$usual['name'],'cut:'.$usual['slug']],['Ver catálogo','cortes'],['Menu','menu']],$st,'joinha'); } }
-     } else { $code='DOM-'.strtoupper(substr(preg_replace('/[^a-z]/i','',$st['name']??'Cliente'),0,6));
-       $this->p->prepare('INSERT OR IGNORE INTO clients(name,phone,referral_code,tags) VALUES(?,?,?,?)')->execute([$st['name']??'Cliente',$st['phone'],$code,'novo']);
-       $msgs[]=$this->say('boasvindas',$st); }
-     if(!empty($st['cut_id'])){ $st['step']='barber'; $msgs[]='Tu escolheu '.$st['cut_name'].'. ✂️ '.$this->say('barbeiro',$st);
-       return $this->out($msgs,$this->barberOpts(),$st,'apontar'); }
-     $msgs[]=$this->say('promo',$st); $st['step']='menu'; return $this->out($msgs,$this->opts('menu'),$st,'acenar');
+     $nq=$this->p->prepare('SELECT COUNT(*) FROM notifications WHERE phone=? AND seen=0');
+     $nq->execute([$st['phone']]); $hasNotif=(int)$nq->fetchColumn()>0;
+     if($cli||$hasNotif||in_array($pending,['club_join','club_use','indicacao'],true)){
+      if(!$cli) $this->p->prepare('INSERT OR IGNORE INTO clients(name,phone,tags) VALUES(?,?,?)')
+       ->execute([$st['name']??'Cliente',$st['phone'],'novo']);
+      return $this->startVerify($st,$pending); }
+     $code='DOM-'.strtoupper(substr(preg_replace('/[^a-z]/i','',$st['name']??'Cliente'),0,6));
+     $this->p->prepare('INSERT OR IGNORE INTO clients(name,phone,referral_code,tags) VALUES(?,?,?,?)')
+      ->execute([$st['name']??'Cliente',$st['phone'],$code,'novo']);
+     $msgs=[$this->say('boasvindas',$st)];
+     if(!empty($st['cut_id'])){ $st['step']='barber';
+      $msgs[]='Tu escolheu '.$st['cut_name'].'. ✂️ '.$this->say('barbeiro',$st);
+      return $this->out($msgs,$this->barberOpts(),$st,'apontar'); }
+     $msgs[]=$this->say('promo',$st); $st['step']='menu';
+     return $this->out($msgs,$this->opts('menu'),$st,'acenar');
+   case 'verify_phone_input':
+     $st['phone']=$this->normalizePhone($input);
+     if(!preg_match('/^[1-9][0-9]9?[0-9]{8}$/',$st['phone'])||strlen($st['phone'])<10){
+      return $this->out(['WhatsApp inválido 😬 Manda DDD + número, só dígitos.'],[],$st,'pensar'); }
+     if($this->isVerified($st)) return $this->afterVerified($st);
+     return $this->startVerify($st,$st['pending_after_verify']??'menu');
+   case 'verify_code':
+     $phone=$this->normalizePhone((string)($st['phone']??''));
+     $q=$this->p->prepare('SELECT * FROM phone_verifications WHERE phone=?');$q->execute([$phone]);$v=$q->fetch();
+     if(!$v||strtotime($v['expires_at'])<time()||(int)$v['attempts']>=5){
+      $st['step']='menu';
+      return $this->out(['Código expirado ou tentativas esgotadas. Começa de novo pelo menu. 🔒'],
+       $this->opts('menu'),$st,'pensar'); }
+     $this->p->prepare('UPDATE phone_verifications SET attempts=attempts+1 WHERE phone=?')->execute([$phone]);
+     if(!hash_equals($v['code_hash'],hash('sha256',preg_replace('/\D/','',$input)))){
+      return $this->out(['Código não confere. Tenta de novo (máx. 5 tentativas).'],[],$st,'pensar'); }
+     $token=bin2hex(random_bytes(32));
+     $this->p->prepare('UPDATE phone_verifications SET token_hash=?,token_expires_at=?,code_hash=NULL WHERE phone=?')
+      ->execute([hash('sha256',$token),date('c',time()+86400),$phone]);
+     $st['verified_phone']=$phone;$st['verified_token']=$token;
+     return $this->afterVerified($st);
    case 'cancel_code':
      $code=strtoupper(trim($input));
-     $aq=$this->p->prepare("SELECT * FROM appointments WHERE code=? AND status='confirmado'");$aq->execute([$code]);$appt=$aq->fetch();
-     if(!$appt){ $msgs[]='Não achei agendamento ativo com esse código. Confere aí?'; }
-     else{ $this->p->prepare("UPDATE appointments SET status='cancelado' WHERE id=?")->execute([$appt['id']]);
-      $msgs[]="Agendamento $code cancelado. Quando quiser, agenda de novo comigo. ✂️";
-      $notified=Extras::notifyWaitlist($this->p,(int)$appt['barber_id'],$appt['date'],$appt['time']);
-      if($notified) $msgs[]='A vaga liberada já foi avisada pra '.$notified['name'].', que tava na fila de espera. 🔔'; }
-     $st['step']='menu'; return $this->out($msgs,$this->opts('menu'),$st,'joinha');
-   case 'reschedule_code':
-     $code=strtoupper(trim($input));
-     $aq=$this->p->prepare("SELECT a.*,COALESCE('Corte '||ct.name,s.name) sn,b.name bn FROM appointments a
-      JOIN services s ON s.id=a.service_id LEFT JOIN cuts ct ON ct.id=a.cut_id JOIN barbers b ON b.id=a.barber_id
-      WHERE a.code=? AND a.status='confirmado'");$aq->execute([$code]);$appt=$aq->fetch();
+     $st['code_attempts']=(int)($st['code_attempts']??0)+1;
+     if($st['code_attempts']>5){ $st['step']='menu';
+      return $this->out(['Tentativas esgotadas nesta sessão. 🔒'],$this->opts('menu'),$st,'pensar'); }
+     $aq=$this->p->prepare("SELECT * FROM appointments WHERE code=? AND status='confirmado'");
+     $aq->execute([$code]);$appt=$aq->fetch();
      if(!$appt){ $st['step']='menu';
       return $this->out(['Não achei agendamento ativo com esse código. Confere aí?'],$this->opts('menu'),$st,'pensar'); }
-     $st['reschedule_id']=(int)$appt['id'];$st['reschedule_code']=$code;
-     $st['service_id']=(int)$appt['service_id'];$st['service_name']=$appt['sn'];
-     $st['cut_id']=$appt['cut_id']?(int)$appt['cut_id']:null;
-     $st['barber_id']=(int)$appt['barber_id'];$st['barber_name']=$appt['bn'];
-     $st['name']=$st['name']??$appt['client_name'];$st['phone']=$st['phone']??$appt['phone'];
-     unset($st['date'],$st['time']);
-     $st['step']='day'; $opts=[];
-     for($i=0;$i<7;$i++){ $d=strtotime("+$i days"); if(date('w',$d)==='0')continue;
-      $opts[]=['label'=>ucfirst($this->weekday($d)).' '.date('d/m',$d),'value'=>'day:'.date('Y-m-d',$d)]; }
-     return $this->out(['Achei: '.$appt['sn'].' com '.$appt['bn'].', '.date('d/m',strtotime($appt['date'])).' às '.$appt['time']
-      .'. Pra qual dia tu quer remarcar?'],$opts,$st,'apontar');
+     if($this->isVerified($st)) return $this->doCancel($st,$code);
+     $st['pending_code']=$code;$st['pending_after_verify']='cancel';$st['step']='verify_phone_input';
+     return $this->out(['Pra cancelar, confirma o WhatsApp usado no agendamento (DDD + número).'],[],$st,'pensar');
+   case 'reschedule_code':
+     $code=strtoupper(trim($input));
+     $st['code_attempts']=(int)($st['code_attempts']??0)+1;
+     if($st['code_attempts']>5){ $st['step']='menu';
+      return $this->out(['Tentativas esgotadas nesta sessão. 🔒'],$this->opts('menu'),$st,'pensar'); }
+     $aq=$this->p->prepare("SELECT * FROM appointments WHERE code=? AND status='confirmado'");
+     $aq->execute([$code]);$appt=$aq->fetch();
+     if(!$appt){ $st['step']='menu';
+      return $this->out(['Não achei agendamento ativo com esse código. Confere aí?'],$this->opts('menu'),$st,'pensar'); }
+     if($this->isVerified($st)) return $this->doRescheduleStart($st,$code);
+     $st['pending_code']=$code;$st['pending_after_verify']='reschedule';$st['step']='verify_phone_input';
+     return $this->out(['Pra remarcar, confirma o WhatsApp usado no agendamento (DDD + número).'],[],$st,'pensar');
    case 'referral_code':
      $code=strtoupper(trim($input));
      $err=$this->referralError($st,$code);
@@ -308,7 +413,7 @@ class Flow {
       [['✅ Confirmar remarcação','confirm_yes'],['Trocar horário','day_back']],$st,'pensar');
     $quote=$this->priceQuote($st,$st['time']);
     $opts=[['✅ Confirmar','confirm_yes'],['Trocar horário','day_back']];
-    $have=$quote['client']?(int)$quote['client']['credits']:(int)($st['credits']??0);
+    $have=$quote['client']?(int)$quote['client']['credits']:0;
     if($have>0&&empty($st['use_credit']))
      array_splice($opts,1,0,[['👑 Usar 1 crédito (−até R$ 45)','club_use_booking']]);
     if(!empty($st['use_credit'])) array_splice($opts,1,0,[['Não usar crédito','club_no_credit']]);
@@ -322,9 +427,9 @@ class Flow {
     return $this->out(['Quer cancelar ou remarcar? Me diz qual e eu peço o código.'],
      [['🗓️ Remarcar','remarcar_menu'],['❌ Cancelar','cancelar_so'],['Voltar','menu']],$st,'pensar'); }
   if($choice==='remarcar_menu'){ $st['step']='reschedule_code';
-    return $this->out(['Me passa o código do agendamento (ex.: DOM-123456).'],[['Voltar ao menu','menu']],$st,'pensar'); }
+    return $this->out(['Me passa o código do agendamento (ex.: DOM-AB12CD34EF).'],[['Voltar ao menu','menu']],$st,'pensar'); }
   if($choice==='cancelar_so'){ $st['step']='cancel_code';
-    return $this->out(['Me passa o código do agendamento (ex.: DOM-123456).'],[['Voltar ao menu','menu']],$st,'pensar'); }
+    return $this->out(['Me passa o código do agendamento (ex.: DOM-AB12CD34EF).'],[['Voltar ao menu','menu']],$st,'pensar'); }
   if($choice==='indicacao_usar'){ $st['step']='referral_code';
     return $this->out(['Manda o código que teu amigo te passou (ex.: DOM-CARLOS) que eu valido e aplico 15% no teu próximo agendamento. 🎁'],
      [['Voltar ao menu','menu']],$st,'pensar'); }
@@ -347,40 +452,44 @@ class Flow {
     }catch(\Throwable $e){ $this->p->exec('ROLLBACK'); throw $e; }
     $this->tag($st,'comprador'); $st['step']='menu';
     return $this->out([$this->say('pedido',$st)],$this->opts('menu'),$st,'comemorar'); }
-  if($choice==='clube'){ $this->hit('menu','👑 Clube Dominus'); $st['credits']=$st['credits']??0; $st['step']='club';
-    $lvl=Extras::level((int)($st['club_points']??0));
+  if($choice==='clube'){ $this->hit('menu','👑 Clube Dominus'); $st['step']='club';
+    $vc=$this->verifiedClient($st);
+    $lvl=Extras::level($vc?(int)($vc['club_points']??0):0);
     return $this->out([$this->say('clube',$st),'Teu nível: '.$lvl['icon'].' '.$lvl['name'].' · '.$lvl['points'].' pts'.($lvl['next']?' · faltam '.($lvl['next']-$lvl['points']).' pro próximo nível':' · nível máximo!').' Benefício: '.$lvl['benefit'].'.'],
      [['👑 Assinar o Clube','club_join'],['Usar 1 crédito','club_use'],['Voltar','menu']],$st,'joinha'); }
   if($choice==='club_join'){
-    $cli=!empty($st['phone'])?$this->clientByPhone((string)$st['phone']):null;
-    if($cli&&(int)$cli['club']===1){ $st['club']=1;$st['credits']=(int)$cli['credits'];$st['step']='menu';
-     return $this->out(['Tu já é do Clube, '.($st['name']??'campeão').'! 👑 Saldo: '.$st['credits']
+    if(!$this->isVerified($st)){
+     if(empty($st['phone'])){ $st['pending_after_verify']='club_join';$st['step']='phone';
+      return $this->out(['Pra assinar o Clube e liberar créditos, me passa teu WhatsApp (DDD + número).'],[],$st,'pensar'); }
+     return $this->startVerify($st,'club_join'); }
+    $cli=$this->verifiedClient($st);
+    if($cli&&(int)$cli['club']===1){ $st['step']='menu';
+     return $this->out(['Tu já é do Clube, '.($st['name']??'campeão').'! 👑 Saldo: '.(int)$cli['credits']
       .' crédito(s) — os 4 da adesão são uma vez só, sem farmar. Bora agendar usando um?'],
       [['📅 Agendar','agendar'],['Menu','menu']],$st,'joinha'); }
-    if(!empty($st['club'])&&empty($st['phone'])){ $st['step']='menu';
-     return $this->out(['Tu já assinou o Clube nesta conversa 👑 Os 4 créditos da adesão são uma vez só.'],
-      [['📅 Agendar','agendar'],['Menu','menu']],$st,'joinha'); }
-    $st['club']=1;$st['credits']=($st['credits']??0)+4;
-    if(!empty($st['phone'])){
-     $this->p->prepare('INSERT OR IGNORE INTO clients(name,phone,tags) VALUES(?,?,?)')
-      ->execute([$st['name']??'Cliente',$st['phone'],'clube']);
-     $u=$this->p->prepare('UPDATE clients SET club=1,credits=credits+4,club_joined_at=? WHERE phone=? AND COALESCE(club,0)=0');
-     $u->execute([date('c'),$st['phone']]);
-     if($u->rowCount()===0){ $cli=$this->clientByPhone((string)$st['phone']);
-      $st['credits']=(int)($cli['credits']??$st['credits']); } }
+    $u=$this->p->prepare('UPDATE clients SET club=1,credits=credits+4,club_joined_at=? WHERE phone=? AND COALESCE(club,0)=0');
+    $u->execute([date('c'),$st['verified_phone']]);
     $this->tag($st,'clube'); $st['step']='menu';
     return $this->out(['Bem-vindo ao Clube Dominus, '.($st['name']??'campeão')
      .'! 👑 4 créditos na conta (cada um abate até R$ 45 num agendamento) e prioridade na agenda.'],
      $this->opts('menu'),$st,'comemorar'); }
   if($choice==='club_use'){
-    $cli=!empty($st['phone'])?$this->clientByPhone((string)$st['phone']):null;
-    $have=$cli?(int)$cli['credits']:(int)($st['credits']??0);
-    if($have>0){ $st['use_credit']=1;$st['credits']=$have;
+    if(!$this->isVerified($st)){
+     if(empty($st['phone'])){ $st['pending_after_verify']='club_use';$st['step']='phone';
+      return $this->out(['Pra usar crédito, me passa teu WhatsApp (DDD + número).'],[],$st,'pensar'); }
+     return $this->startVerify($st,'club_use'); }
+    $cli=$this->verifiedClient($st);
+    $have=$cli?(int)$cli['credits']:0;
+    if($have>0){ $st['use_credit']=1;
      $m='Fechado! 👑 1 crédito reservado pro próximo agendamento: abate até R$ 45 do valor, e só sai da conta quando tu confirmar. Bora agendar?'; }
     else $m='Tu ainda não tem créditos. Assina o Clube que eu libero 4 na hora. 👑';
     $st['step']='menu'; return $this->out([$m],[['📅 Agendar','agendar'],['Menu','menu']],$st,'joinha'); }
   if($choice==='indicacao'){
-    $cli=!empty($st['phone'])?$this->clientByPhone((string)$st['phone']):null;
+    if(!$this->isVerified($st)){
+     if(empty($st['phone'])){ $st['pending_after_verify']='indicacao';$st['step']='phone';
+      return $this->out(['Pra gerar teu código de indicação, me passa teu WhatsApp (DDD + número).'],[],$st,'pensar'); }
+     return $this->startVerify($st,'indicacao'); }
+    $cli=$this->verifiedClient($st);
     $code=$cli['referral_code']??'';
     if(!$code){ $code='DOM-'.strtoupper(substr(preg_replace('/[^a-z]/i','',$st['name']??'AMIGO'),0,6));
      if(!empty($st['phone'])){
@@ -389,7 +498,7 @@ class Flow {
       if((int)$other->fetchColumn()>0) $code.='-'.substr($st['phone'],-4);
       $this->p->prepare('UPDATE clients SET referral_code=? WHERE phone=?')->execute([$code,$st['phone']]); } }
     $st['code']=$code;
-    $exists=$this->p->prepare("SELECT COUNT(*) FROM referrals WHERE code=? AND COALESCE(status,'pendente')='pendente'");
+    $exists=$this->p->prepare("SELECT COUNT(*) FROM referrals WHERE code=?");
     $exists->execute([$code]);
     if(!(int)$exists->fetchColumn())
      $this->p->prepare("INSERT INTO referrals(code,from_name,to_name,created_at,status,from_phone) VALUES(?,?,?,?,'pendente',?)")
@@ -445,6 +554,10 @@ class Flow {
    $id=(int)$st['reschedule_id'];
    $aq=$this->p->prepare("SELECT * FROM appointments WHERE id=? AND status='confirmado'");$aq->execute([$id]);$old=$aq->fetch();
    if(!$old){ $st['step']='menu'; return $this->out(['Esse agendamento não tá mais ativo 😬'],$this->opts('menu'),$st,'pensar'); }
+   if(!$this->isVerified($st)||$this->normalizePhone((string)$old['phone'])!==$st['verified_phone']){
+    $st['step']='menu';
+    return $this->out(['Esse agendamento não é do telefone verificado. Remarcação recusada. 🔒'],
+     $this->opts('menu'),$st,'pensar'); }
    $this->p->exec('BEGIN IMMEDIATE');
    try{
     if(Extras::overlaps($this->p,$barberId,$date,$time,$duration,$id)){ $this->p->exec('ROLLBACK');
@@ -482,7 +595,7 @@ class Flow {
     $u=$this->p->prepare('UPDATE clients SET credits=credits-1 WHERE phone=? AND credits>0');
     $u->execute([$phone]); $creditUsed=$u->rowCount()>0?1:0;
     if(!$creditUsed){ $price=round($price+$quote['credit'],2); } }
-   elseif($quote['credit']>0){ $creditUsed=1; $st['credits']=max(0,(int)($st['credits']??0)-1); }
+   elseif($quote['credit']>0){ $price=round($price+$quote['credit'],2); }
    foreach($quote['claims'] as [$kind,$ref])
     $this->p->prepare('INSERT OR IGNORE INTO benefit_claims(phone,kind,ref,created_at) VALUES(?,?,?,?)')
      ->execute([$phone,$kind,$ref,date('c')]);
@@ -494,16 +607,21 @@ class Flow {
    if($referralCode){
     $rq=$this->p->prepare("SELECT * FROM referrals WHERE code=? AND COALESCE(status,'pendente')='pendente' ORDER BY id DESC");
     $rq->execute([$referralCode]); $ref=$rq->fetch();
-    if($ref) $this->p->prepare("UPDATE referrals SET status='usado',to_name=?,to_phone=?,used_at=? WHERE id=?")
-      ->execute([mb_substr($st['name']??'Cliente',0,60),$phone,date('c'),$ref['id']]);
-    else $this->p->prepare("INSERT INTO referrals(code,from_name,to_name,created_at,status,to_phone,used_at)
+    $transitioned=false;
+    if($ref){ $ru=$this->p->prepare("UPDATE referrals SET status='usado',to_name=?,to_phone=?,used_at=? WHERE id=? AND COALESCE(status,'pendente')='pendente'");
+      $ru->execute([mb_substr($st['name']??'Cliente',0,60),$phone,date('c'),$ref['id']]);
+      $transitioned=$ru->rowCount()>0; }
+    else{ $this->p->prepare("INSERT INTO referrals(code,from_name,to_name,created_at,status,to_phone,used_at)
       VALUES(?,?,?,?, 'usado',?,?)")
       ->execute([$referralCode,'',mb_substr($st['name']??'Cliente',0,60),date('c'),$phone,date('c')]);
-    // crédito pra quem indicou
-    $this->p->prepare('UPDATE clients SET credits=credits+1 WHERE referral_code=?')->execute([$referralCode]);
+      $transitioned=true; }
+    // crédito pra quem indicou: só na transição pendente->usado, nunca duplicado
     $owner=$this->p->prepare('SELECT name,phone FROM clients WHERE referral_code=?');
     $owner->execute([$referralCode]); $owner=$owner->fetch();
-    if($owner&&$owner['phone'])
+    if($transitioned&&$owner&&$owner['phone']!==$phone)
+     $this->p->prepare('UPDATE clients SET credits=credits+1 WHERE referral_code=? AND phone<>?')
+      ->execute([$referralCode,$phone]);
+    if($transitioned&&$owner&&$owner['phone']&&$owner['phone']!==$phone)
      $this->p->prepare('INSERT INTO notifications(phone,name,type,message,created_at) VALUES(?,?,?,?,?)')
       ->execute([$owner['phone'],$owner['name'],'indicacao',
        '🎁 Tua indicação rendeu! '.($st['name']??'Teu amigo').' agendou com teu código e caiu 1 crédito na tua conta.',date('c')]);
@@ -514,7 +632,7 @@ class Flow {
    ->execute([$barberId,$st['service_name'],date('Y-m-d'),$st['cut_slug']??null,$phone]);
   $this->tag($st,'agendou'); $st['step']='menu';
   unset($st['use_credit'],$st['referral_code']);
-  if($phone!==''){ $cli=$this->clientByPhone($phone); if($cli)$st['credits']=(int)$cli['credits']; }
+  
   $prod=Extras::recommendProduct($this->p,$st['cut_slug']??null);
   $msgs=[$this->say('confirmado',$st)];
   $msgs[]='💰 Valor fechado: R$ '.number_format($price,2,',','.')

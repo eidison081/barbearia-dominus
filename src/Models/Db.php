@@ -5,7 +5,7 @@ class Db {
  public static function pdo(): PDO {
   static $pdo=null; if($pdo) return $pdo;
   $path=getenv('DOMINUS_DB') ?: dirname(__DIR__,2).'/database/dominus.sqlite';
-  @mkdir(dirname($path),0777,true);
+  @mkdir(dirname($path),0775,true);
   $pdo=new PDO('sqlite:'.$path,null,null,[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_DEFAULT_FETCH_MODE=>PDO::FETCH_ASSOC]);
   $pdo->exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;');
   self::migrate($pdo); return $pdo;
@@ -29,6 +29,8 @@ class Db {
   CREATE TABLE IF NOT EXISTS barber_blocks(id INTEGER PRIMARY KEY AUTOINCREMENT,barber_id INTEGER,date TEXT,time TEXT,reason TEXT,created_at TEXT);
   CREATE TABLE IF NOT EXISTS benefit_claims(id INTEGER PRIMARY KEY AUTOINCREMENT,phone TEXT,kind TEXT,ref TEXT,created_at TEXT,UNIQUE(phone,kind,ref));
   CREATE TABLE IF NOT EXISTS notifications(id INTEGER PRIMARY KEY AUTOINCREMENT,phone TEXT,name TEXT,type TEXT,message TEXT,created_at TEXT,seen INTEGER DEFAULT 0);
+  CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY,value TEXT);
+  CREATE TABLE IF NOT EXISTS phone_verifications(phone TEXT PRIMARY KEY,code_hash TEXT,expires_at TEXT,attempts INTEGER DEFAULT 0,token_hash TEXT,token_expires_at TEXT);
   ");
   foreach([['clients','club_points','INTEGER DEFAULT 0'],['clients','last_cut_slug','TEXT'],
            ['clients','club_joined_at','TEXT'],['ratings','photo','TEXT'],['ratings','cut_name','TEXT'],
@@ -40,6 +42,15 @@ class Db {
            ['waitlist','notified_message','TEXT']] as [$t,$c,$ty]){
    $cols=array_column($p->query("PRAGMA table_info($t)")->fetchAll(),'name');
    if(!in_array($c,$cols)) $p->exec("ALTER TABLE $t ADD COLUMN $c $ty"); }
+  /* Seed/normalização uma única vez (meta.seed_version). Banco já existente
+     sem meta é considerado semeado: não sobrescreve edições da Teia nem
+     reseta pontos de clientes reais a cada requisição. */
+  $seedVer=$p->query("SELECT value FROM meta WHERE key='seed_version'")->fetchColumn();
+  $alreadySeeded=(int)$p->query('SELECT COUNT(*) FROM services')->fetchColumn()>0;
+  if($seedVer===false&&$alreadySeeded){
+   $p->prepare("INSERT OR REPLACE INTO meta(key,value) VALUES('seed_version','2')")->execute();
+   $seedVer='2'; }
+  if($seedVer===false){
   if((int)$p->query('SELECT COUNT(*) FROM services')->fetchColumn()===0){
    $s=$p->prepare('INSERT INTO services VALUES(?,?,?,?,?)');
    foreach([[1,'Corte Dominus',45,40,'Degradê ou social, acabamento na navalha e finalização premium.'],[2,'Barba Ritual',35,30,'Toalha quente, navalha, óleo e balm Dominus.'],[3,'Combo Corte + Barba',70,70,'O ritual completo. Economize R$ 10.'],[4,'Pigmentação',55,50,'Cobertura natural de falhas.'],[5,'Sobrancelha',20,15,'Desenho e alinhamento.'],[6,'Corte Infantil',35,35,'Paciência e estilo para os pequenos.']] as $r)$s->execute($r);
@@ -83,6 +94,8 @@ class Db {
   $p->exec("UPDATE flow_nodes SET message='Teu código de indicação é {codigo}. Teu amigo ganha 15% no primeiro agendamento e, quando ele fechar, tu ganha 1 crédito (vale até R$ 45). Compartilha aí! 🎁' WHERE slug='indicacao'");
   self::seedExtras($p);
   if((int)$p->query('SELECT COUNT(*) FROM flow_nodes')->fetchColumn()===0) self::seedFlow($p);
+  $p->prepare("INSERT OR REPLACE INTO meta(key,value) VALUES('seed_version','2')")->execute();
+  }
  }
  public static function seedExtras(PDO $p): void {
   // Clube: pontos e corte de sempre dos clientes demo
