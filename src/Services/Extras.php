@@ -33,9 +33,50 @@ class Extras {
  public static function queue(PDO $p): array {
   $rows=$p->query("SELECT q.id,q.name,q.barber_id,q.service,q.status,q.created_at,b.name barber FROM queue_entries q LEFT JOIN barbers b ON b.id=q.barber_id
    WHERE q.status IN('aguardando','chamado','na-cadeira') ORDER BY q.id")->fetchAll();
-  foreach($rows as $i=>&$r){ $r['position']=$i+1; $r['eta_min']=$i*35;
+  $dur=[]; foreach($p->query('SELECT name,duration FROM services')->fetchAll() as $r)$dur[$r['name']]=(int)$r['duration'];
+  foreach($p->query('SELECT name,duration FROM cuts')->fetchAll() as $r)$dur[$r['name']]=(int)$r['duration'];
+  $eta=0;
+  foreach($rows as $i=>&$r){ $r['position']=$i+1; $r['eta_min']=$eta; $r['duration']=$dur[$r['service']]??40;
+   $eta+=$r['duration'];
    $r['alert']=$i===1?'Falta 1 pra ti! Prepara o estilo. ✂️':($i===0?'É a sua vez!':''); }
   return $rows;
+ }
+ /* Intervalos [início,fim): duração real do serviço/corte, almoço 12–13h e fechamento 20h. */
+ public static function minutes(string $t): int { return (int)substr($t,0,2)*60+(int)substr($t,3,2); }
+ public static function overlaps(PDO $p,int $barber,string $date,string $time,int $duration,int $excludeId=0): bool {
+  $start=self::minutes($time); $end=$start+max(1,$duration);
+  if($end>20*60) return true;
+  if($start<13*60&&$end>12*60) return true; // almoço
+  $s=$p->prepare("SELECT a.id,a.time,COALESCE(a.duration,ct.duration,sv.duration,40) dur FROM appointments a
+   LEFT JOIN services sv ON sv.id=a.service_id LEFT JOIN cuts ct ON ct.id=a.cut_id
+   WHERE a.barber_id=? AND a.date=? AND a.status='confirmado' AND a.id<>?");
+  $s->execute([$barber,$date,$excludeId]);
+  foreach($s->fetchAll() as $a){ $as=self::minutes($a['time']); $ae=$as+max(1,(int)$a['dur']);
+   if($start<$ae&&$as<$end) return true; }
+  $bl=$p->prepare('SELECT time FROM barber_blocks WHERE barber_id=? AND date=?');$bl->execute([$barber,$date]);
+  foreach($bl->fetchAll() as $b){ $bs=self::minutes($b['time']); if($start<$bs+60&&$bs<$end) return true; }
+  return false;
+ }
+ /* Vaga liberada: avisa o primeiro da fila de espera que cabe no intervalo. */
+ public static function notifyWaitlist(PDO $p,int $barber,string $date,string $time): ?array {
+  $w=$p->prepare("SELECT * FROM waitlist WHERE barber_id=? AND date=? AND COALESCE(status,'aguardando')='aguardando' ORDER BY id");
+  $w->execute([$barber,$date]);
+  foreach($w->fetchAll() as $row){
+   $d=$p->prepare('SELECT duration FROM services WHERE id=?');$d->execute([(int)$row['service_id']]);
+   $dur=(int)($d->fetchColumn()?:40);
+   if(self::overlaps($p,$barber,$date,$time,$dur)) continue;
+   $bq=$p->prepare('SELECT name FROM barbers WHERE id=?');$bq->execute([$barber]);
+   $msg='🔔 Abriu vaga, '.$row['name'].'! '.date('d/m',strtotime($date)).' às '.$time.' com '.$bq->fetchColumn()
+     .'. Fala com o Dom pra fechar antes que outro pegue. (aviso demonstrativo no sistema)';
+   $p->prepare("UPDATE waitlist SET status='avisado',notified_at=?,notified_message=? WHERE id=?")
+     ->execute([date('c'),$msg,$row['id']]);
+   $p->prepare('INSERT INTO notifications(phone,name,type,message,created_at) VALUES(?,?,?,?,?)')
+     ->execute([$row['phone'],$row['name'],'fila_espera',$msg,date('c')]);
+   $p->prepare('INSERT INTO alerts(type,message,created_at) VALUES(?,?,?)')
+     ->execute(['fila_espera','Vaga avisada na fila de espera: '.$row['name'].' '.date('d/m',strtotime($date)).' '.$time,date('c')]);
+   return ['id'=>(int)$row['id'],'name'=>$row['name'],'phone'=>$row['phone'],'message'=>$msg];
+  }
+  return null;
  }
  public static function recommendProduct(PDO $p,?string $cutSlug): ?array {
   $map=['degrade'=>2,'taper-fade'=>2,'texturizado'=>2,'pompadour'=>2,'undercut'=>2,'social'=>5,

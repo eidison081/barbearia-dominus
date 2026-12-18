@@ -100,7 +100,7 @@ ok(str_contains($eng,'Math.random()*0.2')&&str_contains($eng,'rigIdleMove'),'var
 ok(str_contains($css,'hierarquia'),'css documenta wrappers aninhados');
 
 // Dominus Completo: 12 módulos (17/12/2026)
-$q=Extras::queue($p);ok(count($q)>=4&&$q[0]['position']===1&&$q[1]['eta_min']===35,'fila ao vivo posição e ETA');
+$q=Extras::queue($p);ok(count($q)>=4&&$q[0]['position']===1&&$q[1]['eta_min']===45,'fila ao vivo posição e ETA pela duração do serviço');
 ok(str_contains($q[1]['alert'],'Falta 1'),'fila avisa falta 1');
 $r=$f->handle(['step'=>'phone'],'81999990001','');
 ok(str_contains(implode(' ',$r['messages']),'corte de sempre'),'Dom lembra corte de sempre pelo telefone');
@@ -146,4 +146,96 @@ $rS=$f->handle(['name'=>'Dom','step'=>'confirm','service_id'=>1,'service_name'=>
  'date'=>$sunday,'time'=>'10:00'],'','confirm_yes');
 ok(str_contains(implode(' ',$rS['messages']),'Domingo'),'F2 domingo bloqueado no servidor');
 ok((int)$p->query("SELECT COUNT(*) FROM appointments WHERE client_name='Dom'")->fetchColumn()===0,'F2 domingo não persistiu');
+
+// ===== Auditoria 18/12: sobreposição, Clube, indicação, fila de espera =====
+$dayX=date('Y-m-d',strtotime('+5 days')); if(date('w',strtotime($dayX))==='0')$dayX=date('Y-m-d',strtotime('+6 days'));
+// combo 70min às 10h bloqueia 11h (sobreposição) mas libera 13h
+$r=$f->handle(['name'=>'Combo','phone'=>'81911112222','step'=>'confirm','service_id'=>3,'service_name'=>'Combo Corte + Barba',
+ 'barber_id'=>1,'barber_name'=>'Rafael','date'=>$dayX,'time'=>'10:00'],'','confirm_yes');
+ok(str_contains(implode(' ',$r['messages']),'70 min'),'combo confirma com duração 70min');
+$free=$f->freeTimes(1,$dayX,40);
+ok(!in_array('11:00',$free)&&in_array('13:00',$free),'sobreposição: 11h bloqueado pelo combo das 10h, 13h livre');
+ok(Extras::overlaps($p,1,$dayX,'11:00',40),'overlaps detecta intervalo, não só hora exata');
+$r=$f->handle(['name'=>'Outro','phone'=>'81911113333','step'=>'confirm','service_id'=>1,'service_name'=>'Corte',
+ 'barber_id'=>1,'barber_name'=>'Rafael','date'=>$dayX,'time'=>'11:00'],'','confirm_yes');
+ok(str_contains(implode(' ',$r['messages']),'sobrepõe'),'validação final barra sobreposição');
+ok((int)$p->query("SELECT COUNT(*) FROM appointments WHERE client_name='Outro' AND date='$dayX'")->fetchColumn()===0,'sobreposto não persistiu');
+// preferência de período respeitada
+foreach(['09:00','10:00','11:00'] as $i=>$t)
+ $p->prepare("INSERT INTO appointments(code,client_name,service_id,barber_id,date,time,price,created_at,duration) VALUES(?,?,?,?,?,?,?,?,?)")
+  ->execute(['DOM-8'.$i,'X',3,3,$dayX,$t,70,date('c'),70]);
+$r=$f->handle(['name'=>'Pref','step'=>'barber','service_id'=>1,'service_name'=>'Corte','date'=>$dayX,'pref'=>'manha'],'','barber:3');
+ok(str_contains(implode(' ',$r['messages']),'Não vou te empurrar outro período'),'preferência manhã não oferece tarde');
+// telefone inválido
+$r=$f->handle(['name'=>'Tel','step'=>'phone'],'123','');
+ok($r['state']['step']==='phone'&&str_contains($r['messages'][0],'não parece válido'),'telefone inválido pede de novo');
+// Clube: sem farmar, crédito abate
+$p->prepare("INSERT OR IGNORE INTO clients(name,phone,credits,club,referral_code,tags) VALUES('Cluber','81922223333',0,0,'DOM-CLUBER','')")->execute();
+$stC=['name'=>'Cluber','phone'=>'81922223333','step'=>'menu'];
+$r=$f->handle($stC,'','club_join');$r=$f->handle($r['state'],'','club_join');
+ok((int)$p->query("SELECT credits FROM clients WHERE phone='81922223333'")->fetchColumn()===4,'assinar 2x não farma créditos');
+$r=$f->handle(['name'=>'Cluber','phone'=>'81922223333','step'=>'menu','credits'=>4,'club'=>1],'','club_use');
+ok(!empty($r['state']['use_credit']),'usar crédito reserva pro agendamento');
+$dayC=date('Y-m-d',strtotime('+7 days')); if(date('w',strtotime($dayC))==='0')$dayC=date('Y-m-d',strtotime('+8 days'));
+$stBook=array_merge($r['state'],['step'=>'confirm','service_id'=>3,'service_name'=>'Combo Corte + Barba',
+ 'barber_id'=>2,'barber_name'=>'Thiago','date'=>$dayC,'time'=>'14:00']);
+$r=$f->handle($stBook,'','confirm_yes');
+$rowC=$p->query("SELECT price,credit_used,benefits FROM appointments WHERE client_name='Cluber' ORDER BY id DESC LIMIT 1")->fetch();
+ok($rowC&&(float)$rowC['price']===14.5&&(int)$rowC['credit_used']===1,'crédito abate R$45 após Clube fora de pico (70→59,50→14,50)');
+ok((int)$p->query("SELECT credits FROM clients WHERE phone='81922223333'")->fetchColumn()===3,'crédito sai da conta ao confirmar');
+// aniversário 20% uma vez/ano + retorno 15%
+$p->prepare("INSERT OR IGNORE INTO clients(name,phone,credits,club,birthday,last_visit,referral_code,tags) VALUES('Aniv','81933334444',0,0,?,?,'DOM-ANIV','')")
+ ->execute([date('m-d',strtotime($dayC)),date('Y-m-d',strtotime('-5 days'))]);
+$r=$f->handle(['name'=>'Aniv','phone'=>'81933334444','step'=>'confirm','service_id'=>1,'service_name'=>'Corte',
+ 'barber_id'=>3,'barber_name'=>'Lucas','date'=>$dayC,'time'=>'15:00'],'','confirm_yes');
+$rowA=$p->query("SELECT price,benefits FROM appointments WHERE client_name='Aniv' ORDER BY id DESC LIMIT 1")->fetch();
+ok($rowA&&(float)$rowA['price']===36.0&&str_contains($rowA['benefits'],'aniversário'),'aniversário aplica 20% no preço (45→36)');
+$p->prepare("INSERT OR IGNORE INTO clients(name,phone,credits,club,birthday,last_visit,referral_code,tags) VALUES('Sumido','81944445555',0,0,'01-01',?,'DOM-SUMIDO','')")
+ ->execute([date('Y-m-d',strtotime('-45 days'))]);
+$r=$f->handle(['name'=>'Sumido','phone'=>'81944445555','step'=>'confirm','service_id'=>1,'service_name'=>'Corte',
+ 'barber_id'=>3,'barber_name'=>'Lucas','date'=>$dayC,'time'=>'16:00'],'','confirm_yes');
+$rowS=$p->query("SELECT price,benefits FROM appointments WHERE client_name='Sumido' ORDER BY id DESC LIMIT 1")->fetch();
+ok($rowS&&(float)$rowS['price']===38.25&&str_contains($rowS['benefits'],'retorno'),'retorno +30d aplica 15% (45→38,25)');
+// indicação completa: amigo valida, ganha 15%, indicador ganha crédito, anti-reuso
+$beforeRef=(int)$p->query("SELECT credits FROM clients WHERE phone='81922223333'")->fetchColumn();
+$r=$f->handle(['name'=>'Amigo','phone'=>'81955556666','step'=>'menu'],'','indicacao_usar');
+ok($r['state']['step']==='referral_code','menu pede código de indicação');
+$r=$f->handle($r['state'],'DOM-CLUBER','');
+ok(($r['state']['referral_code']??'')==='DOM-CLUBER','código de indicação validado');
+$dayR=date('Y-m-d',strtotime('+9 days')); if(date('w',strtotime($dayR))==='0')$dayR=date('Y-m-d',strtotime('+10 days'));
+$r=$f->handle(array_merge($r['state'],['step'=>'confirm','service_id'=>1,'service_name'=>'Corte',
+ 'barber_id'=>1,'barber_name'=>'Rafael','date'=>$dayR,'time'=>'09:00']),'','confirm_yes');
+$rowR=$p->query("SELECT price,referral_code FROM appointments WHERE client_name='Amigo' ORDER BY id DESC LIMIT 1")->fetch();
+ok($rowR&&(float)$rowR['price']===38.25&&$rowR['referral_code']==='DOM-CLUBER','amigo ganha 15% da indicação');
+ok((int)$p->query("SELECT credits FROM clients WHERE phone='81922223333'")->fetchColumn()===$beforeRef+1,'indicador ganha 1 crédito');
+ok($p->query("SELECT status FROM referrals WHERE code='DOM-CLUBER' ORDER BY id DESC LIMIT 1")->fetchColumn()==='usado','indicação marcada usada');
+$r=$f->handle(['name'=>'OutroAmigo','phone'=>'81966667777','step'=>'referral_code'],'DOM-CLUBER','');
+ok(str_contains(implode(' ',$r['messages']),'já foi usado'),'código usado não reutiliza');
+$r=$f->handle(['name'=>'Cluber','phone'=>'81922223333','step'=>'referral_code'],'DOM-CLUBER','');
+ok(str_contains(implode(' ',$r['messages']),'próprio código'),'não usa o próprio código');
+// fila de espera: cancelar avisa o primeiro da fila
+$p->prepare("INSERT INTO waitlist(name,phone,service_id,barber_id,date,created_at,status) VALUES('Esperando','81977778888',1,1,?,?,'aguardando')")
+ ->execute([$dayX,date('c')]);
+$comboCode=$p->query("SELECT code FROM appointments WHERE client_name='Combo' ORDER BY id DESC LIMIT 1")->fetchColumn();
+$r=$f->handle(['name'=>'Combo','step'=>'cancel_code'],$comboCode,'');
+ok(str_contains(implode(' ',$r['messages']),'avisada pra Esperando'),'cancelar avisa fila de espera');
+ok($p->query("SELECT status FROM waitlist WHERE phone='81977778888'")->fetchColumn()==='avisado','waitlist marcada avisado');
+ok((int)$p->query("SELECT COUNT(*) FROM notifications WHERE phone='81977778888' AND type='fila_espera'")->fetchColumn()===1,'notificação demonstrativa registrada');
+$r=$f->handle(['step'=>'phone'],'81977778888','');
+ok(str_contains(implode(' ',$r['messages']),'Abriu vaga'),'Dom mostra aviso quando cliente volta pelo telefone');
+// remarcar pelo Dom
+$codeR=$p->query("SELECT code FROM appointments WHERE client_name='Amigo' ORDER BY id DESC LIMIT 1")->fetchColumn();
+$r=$f->handle(['name'=>'Amigo','phone'=>'81955556666','step'=>'menu'],'quero remarcar meu horário','');
+ok($r['state']['step']==='reschedule_code','texto livre remarcar pede código');
+$r=$f->handle($r['state'],$codeR,'');
+ok(!empty($r['state']['reschedule_id']),'remarcar acha agendamento pelo código');
+$dayNew=date('Y-m-d',strtotime('+11 days')); if(date('w',strtotime($dayNew))==='0')$dayNew=date('Y-m-d',strtotime('+12 days'));
+$r=$f->handle($r['state'],'','day:'.$dayNew);
+$r=$f->handle($r['state'],'','time:10:00');
+$r=$f->handle($r['state'],'','confirm_yes');
+ok(str_contains(implode(' ',$r['messages']),'Remarcado'),'remarcação pelo Dom conclui');
+ok($p->query("SELECT date FROM appointments WHERE code='$codeR'")->fetchColumn()===$dayNew,'remarcação persistiu nova data');
+// indicadores simulados marcados
+ok(str_contains($idx,'dados simulados')&&str_contains($idx,'/api/avisos'),'painel marca simulado + api de avisos');
+
 echo "\n$pass passaram, $fail falharam\n";exit($fail?1:0);

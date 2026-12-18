@@ -27,9 +27,17 @@ class Db {
   CREATE TABLE IF NOT EXISTS cuts(id INTEGER PRIMARY KEY,slug TEXT UNIQUE,name TEXT,descr TEXT,price REAL,duration INTEGER,maintenance TEXT,length TEXT,tags TEXT,img TEXT,popularity INTEGER DEFAULT 0);
   CREATE TABLE IF NOT EXISTS queue_entries(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT,phone TEXT,barber_id INTEGER,service TEXT,status TEXT DEFAULT 'aguardando',created_at TEXT);
   CREATE TABLE IF NOT EXISTS barber_blocks(id INTEGER PRIMARY KEY AUTOINCREMENT,barber_id INTEGER,date TEXT,time TEXT,reason TEXT,created_at TEXT);
+  CREATE TABLE IF NOT EXISTS benefit_claims(id INTEGER PRIMARY KEY AUTOINCREMENT,phone TEXT,kind TEXT,ref TEXT,created_at TEXT,UNIQUE(phone,kind,ref));
+  CREATE TABLE IF NOT EXISTS notifications(id INTEGER PRIMARY KEY AUTOINCREMENT,phone TEXT,name TEXT,type TEXT,message TEXT,created_at TEXT,seen INTEGER DEFAULT 0);
   ");
   foreach([['clients','club_points','INTEGER DEFAULT 0'],['clients','last_cut_slug','TEXT'],
-           ['ratings','photo','TEXT'],['ratings','cut_name','TEXT']] as [$t,$c,$ty]){
+           ['clients','club_joined_at','TEXT'],['ratings','photo','TEXT'],['ratings','cut_name','TEXT'],
+           ['appointments','duration','INTEGER'],['appointments','benefits','TEXT'],
+           ['appointments','credit_used','INTEGER DEFAULT 0'],['appointments','referral_code','TEXT'],
+           ['referrals','status',"TEXT DEFAULT 'pendente'"],['referrals','from_phone','TEXT'],
+           ['referrals','to_phone','TEXT'],['referrals','used_at','TEXT'],
+           ['waitlist','status',"TEXT DEFAULT 'aguardando'"],['waitlist','notified_at','TEXT'],
+           ['waitlist','notified_message','TEXT']] as [$t,$c,$ty]){
    $cols=array_column($p->query("PRAGMA table_info($t)")->fetchAll(),'name');
    if(!in_array($c,$cols)) $p->exec("ALTER TABLE $t ADD COLUMN $c $ty"); }
   if((int)$p->query('SELECT COUNT(*) FROM services')->fetchColumn()===0){
@@ -71,6 +79,8 @@ class Db {
   foreach([['você','tu'],['Você','Tu'],['seu jeito','teu jeito'],['Seu código','Teu código'],
            ['seu último','teu último'],['com tu','contigo'],['Seu amigo','Teu amigo']] as [$a,$b]){
    $p->prepare('UPDATE flow_nodes SET message=REPLACE(message,?,?)')->execute([$a,$b]); }
+  $p->exec("UPDATE flow_nodes SET message='Clube Dominus: assinatura com 4 créditos na adesão (cada um abate até R$ 45 num agendamento), prioridade na agenda e desconto fora de pico. Tu tem {creditos} crédito(s).' WHERE slug='clube'");
+  $p->exec("UPDATE flow_nodes SET message='Teu código de indicação é {codigo}. Teu amigo ganha 15% no primeiro agendamento e, quando ele fechar, tu ganha 1 crédito (vale até R$ 45). Compartilha aí! 🎁' WHERE slug='indicacao'");
   self::seedExtras($p);
   if((int)$p->query('SELECT COUNT(*) FROM flow_nodes')->fetchColumn()===0) self::seedFlow($p);
  }
@@ -108,7 +118,7 @@ class Db {
  public static function seedFlow(PDO $p): void {
   $nodes=[
    ['inicio','gatilho','Início','',[],60,240],['boasvindas','mensagem','Boas-vindas','Fala, {nome}! Eu sou o Dom, da Barbearia Dominus. ✂️ Como posso te deixar no estilo hoje?',[],240,240],
-   ['menu','menu','Menu principal','Escolhe aí embaixo ou digita do teu jeito, tipo: "quero cortar sábado de manhã".',[['📅 Agendar horário','agendar'],['🛍️ Loja Dominus','loja'],['👑 Clube Dominus','clube'],['🎁 Indicar amigo','indicacao'],['⭐ Avaliar meu corte','avaliacao'],['🙋 Falar com humano','humano']],460,240],
+   ['menu','menu','Menu principal','Escolhe aí embaixo ou digita do teu jeito, tipo: "quero cortar sábado de manhã".',[['📅 Agendar horário','agendar'],['🛍️ Loja Dominus','loja'],['👑 Clube Dominus','clube'],['🎁 Indicar amigo','indicacao'],['🎁 Tenho código de indicação','indicacao_usar'],['🗓️ Cancelar/remarcar','cancelar_menu'],['⭐ Avaliar meu corte','avaliacao'],['🙋 Falar com humano','humano']],460,240],
    ['agendar','agendamento','Agendar: serviço','Qual serviço vai ser, {nome}?',[],700,80],
    ['barbeiro','agendamento','Agendar: barbeiro','Com quem tu quer cortar?',[],920,80],
    ['dia','agendamento','Agendar: dia','Qual dia fica melhor?',[],1140,80],
@@ -120,8 +130,8 @@ class Db {
    ['confirmado','mensagem','Agendamento confirmado','Fechado, {nome}! ✅ {servico} com {barbeiro}, {horario}. Teu código é {codigo}. Chega 5 min antes que o café é por nossa conta. ☕',[['🛍️ Ver produtos','loja'],['Voltar ao menu','menu']],460,460],
    ['loja','venda','Loja Dominus','Loja Dominus: produtos que a gente usa aqui na cadeira. O que tu quer levar?',[],700,560],
    ['pedido','venda','Pedido fechado','Pedido {codigo} fechado, {nome}! Total {total}. Retira aqui na barbearia ou a gente combina a entrega. 🎁',[['Voltar ao menu','menu']],920,560],
-   ['clube','pergunta','Clube Dominus','Clube Dominus: assinatura mensal com 4 cortes, barba com desconto e prioridade na agenda. Tu tem {creditos} crédito(s). Quer assinar ou usar crédito?',[],460,700],
-   ['indicacao','mensagem','Indicação','Teu código de indicação é {codigo}. Teu amigo ganha desconto no primeiro corte e tu ganha crédito. Compartilha aí! 🎁',[['Voltar ao menu','menu']],700,700],
+   ['clube','pergunta','Clube Dominus','Clube Dominus: assinatura com 4 créditos na adesão (cada um abate até R$ 45 num agendamento), prioridade na agenda e desconto fora de pico. Tu tem {creditos} crédito(s).',[],460,700],
+   ['indicacao','mensagem','Indicação','Teu código de indicação é {codigo}. Teu amigo ganha 15% no primeiro agendamento e, quando ele fechar, tu ganha 1 crédito (vale até R$ 45). Compartilha aí! 🎁',[['Voltar ao menu','menu']],700,700],
    ['avaliacao','pergunta','Avaliação','Como foi teu último corte, {nome}? Manda a nota:',[],920,700],
    ['gerente','humano','Gerente acionado','Poxa, {nome}, desculpa por isso. Já chamei o gerente aqui na conversa e ele vai resolver contigo. 🙏',[['Voltar ao menu','menu']],1140,700],
    ['humano','humano','Falar com humano','Beleza, {nome}! Já avisei a equipe. Um humano continua daqui em instantes. 🙋',[['Voltar ao menu','menu']],240,460],

@@ -84,6 +84,10 @@ if($uri==='/api/checkout'){ if($method!=='POST'){$json(['ok'=>false],405);exit;}
  }catch(Throwable $ex){ $p->exec('ROLLBACK'); $json(['ok'=>false,'error'=>'Não deu pra fechar agora. Tenta de novo.'],500); exit; }
  $json(['ok'=>true,'code'=>$code,'total'=>$total]); exit; }
 
+if($uri==='/api/avisos'){ $phone=preg_replace('/\D/','',(string)($_GET['phone']??''));
+ if(strlen($phone)<10){$json(['ok'=>false,'error'=>'Telefone inválido'],422);exit;}
+ $q=$p->prepare('SELECT type,message,created_at,seen FROM notifications WHERE phone=? ORDER BY id DESC LIMIT 20');
+ $q->execute([$phone]); $json(['ok'=>true,'avisos'=>$q->fetchAll()]); exit; }
 if($uri==='/api/fila'){
  if($method==='POST'){
   $name=mb_substr(trim((string)($body['name']??'')),0,60);
@@ -114,13 +118,15 @@ if($uri==='/api/painel/mover'){ if($method!=='POST'){$json(['ok'=>false],405);ex
  if(!$a){$json(['ok'=>false,'error'=>'Agendamento não encontrado'],404);exit;}
  if($a['date']<date('Y-m-d')||(int)date('w',strtotime($a['date']))===0){
   $json(['ok'=>false,'error'=>'Data passada ou domingo: não remarca.'],422);exit;}
- $clash=$p->prepare("SELECT COUNT(*) FROM appointments WHERE barber_id=? AND date=? AND time=? AND status='confirmado' AND id<>?");
- $clash->execute([$a['barber_id'],$a['date'],$time,$id]);
- $block=$p->prepare('SELECT COUNT(*) FROM barber_blocks WHERE barber_id=? AND date=? AND time=?');
- $block->execute([$a['barber_id'],$a['date'],$time]);
- if((int)$clash->fetchColumn()>0||(int)$block->fetchColumn()>0){$json(['ok'=>false,'error'=>'Horário ocupado ou bloqueado'],422);exit;}
- $p->prepare('UPDATE appointments SET time=? WHERE id=?')->execute([$time,$id]);
- $json(['ok'=>true]); exit; }
+ $dq=$p->prepare('SELECT COALESCE(?,ct.duration,sv.duration,40) FROM appointments a
+  LEFT JOIN services sv ON sv.id=a.service_id LEFT JOIN cuts ct ON ct.id=a.cut_id WHERE a.id=?');
+ $dq->execute([$a['duration']??null,$id]); $duration=(int)$dq->fetchColumn();
+ if(Extras::overlaps($p,(int)$a['barber_id'],$a['date'],$time,$duration,$id)){
+  $json(['ok'=>false,'error'=>'Horário sobrepõe outro atendimento ('.$duration.' min) ou está bloqueado'],422);exit;}
+ $oldTime=$a['time'];
+ $p->prepare('UPDATE appointments SET time=?,duration=? WHERE id=?')->execute([$time,$duration,$id]);
+ $notified=$oldTime!==$time?Extras::notifyWaitlist($p,(int)$a['barber_id'],$a['date'],$oldTime):null;
+ $json(['ok'=>true,'notified'=>$notified]); exit; }
 if($uri==='/api/painel/folga'){ if($method!=='POST'){$json(['ok'=>false],405);exit;}
  $barberId=(int)($body['barber_id']??0);$date=(string)($body['date']??'');$time=(string)($body['time']??'');
  $bq=$p->prepare('SELECT COUNT(*) FROM barbers WHERE id=?');$bq->execute([$barberId]);
@@ -456,13 +462,13 @@ if($uri==='/painel'){ head('Painel do dono');
  $clients=$p->query('SELECT * FROM clients ORDER BY id DESC LIMIT 12')->fetchAll();
  $byBarber=$p->query("SELECT b.name,COUNT(*) c,COALESCE(SUM(a.price),0) v FROM barbers b LEFT JOIN appointments a ON a.barber_id=b.id AND a.status='confirmado' GROUP BY b.id")->fetchAll();
  $max=max(1,...array_map(fn($r)=>(float)$r['v'],$byBarber)); ?>
-<section class="blk"><h2>Painel <em>do dono</em> 👑</h2><p>Demonstração aberta, sem senha.</p>
+<section class="blk"><h2>Painel <em>do dono</em> 👑</h2><p>Demonstração aberta, sem senha. <strong>Indicadores com dados simulados</strong> (inclui histórico fictício HIST-* gerado pra demonstração).</p>
 <div class="grid"><div class="card"><h3>💈 Serviços</h3><p class="price"><?=$money($rev)?></p></div>
 <div class="card"><h3>🛍️ Loja</h3><p class="price"><?=$money($sales)?></p></div>
 <div class="card"><h3>📅 Agendamentos ativos</h3><p class="price"><?=count($apps)?></p></div>
 <div class="card"><h3>🚨 Alertas</h3><p class="price"><?=count($alerts)?></p></div></div>
 <?php foreach($alerts as $a):?><div class="alert">🚨 <?=htmlspecialchars($a['message'])?> <small><?=htmlspecialchars(substr($a['created_at'],0,16))?></small></div><?php endforeach;?>
-<h3>Faturamento por barbeiro</h3><?php foreach($byBarber as $r):?><p><?=htmlspecialchars($r['name'])?> — <?=$e($r['c'])?> cortes · <?=$money($r['v'])?></p>
+<h3>Faturamento por barbeiro <small>(simulado)</small></h3><?php foreach($byBarber as $r):?><p><?=htmlspecialchars($r['name'])?> — <?=$e($r['c'])?> cortes · <?=$money($r['v'])?></p>
 <div style="background:#241a0e;border-radius:8px;height:18px"><div style="height:18px;border-radius:8px;background:linear-gradient(90deg,#d4a72c,#f3c94f);width:<?=round(100*$r['v']/$max)?>%"></div></div><?php endforeach;?>
 <h3>✂️ Cortes mais pedidos</h3><?php $topCuts=$p->query("SELECT c.name,c.popularity+COUNT(a.id) total FROM cuts c LEFT JOIN appointments a ON a.cut_id=c.id AND a.status='confirmado' GROUP BY c.id ORDER BY total DESC LIMIT 5")->fetchAll();
  $maxCut=max(1,...array_map(fn($r)=>(int)$r['total'],$topCuts)); foreach($topCuts as $r):?>
@@ -477,7 +483,7 @@ if($uri==='/painel'){ head('Painel do dono');
 <td><?=htmlspecialchars(implode(', ',array_map(fn($i)=>$i['qty'].'× '.$i['name'],json_decode($o['items'],true)?:[])))?></td><td><?=$money($o['total'])?></td><td><span class="badge"><?=$e($o['status'])?></span></td></tr><?php endforeach;?></table>
 
 <?php $rep=Extras::report($p);$fc=Extras::forecast($p); ?>
-<h3>📊 Relatório do dono</h3>
+<h3>📊 Relatório do dono <small>(dados simulados)</small></h3>
 <div class="grid"><div class="card"><h3>Total geral</h3><p class="price"><?=$money($rep['total'])?></p></div>
 <div class="card"><h3>Ticket médio</h3><p class="price"><?=$money($rep['ticket'])?></p></div>
 <div class="card"><h3>Hoje</h3><p class="price"><?=$money($rep['today'])?></p><p>Comissão da equipe (40%): <?=$money($rep['commissionToday'])?></p></div>
@@ -490,7 +496,7 @@ const max=Math.max(1,...byDay.map(d=>+d.v));g.fillStyle='#d4a72c';g.font='13px A
 byDay.forEach((d,i)=>{const h=200*(+d.v)/max,x=30+i*62;g.fillRect(x,225-h,42,h);
  g.fillStyle='#fff';g.fillText(d.date.slice(8)+'/'+d.date.slice(5,7),x,245);g.fillStyle='#d4a72c';});
 </script>
-<h3>🔮 Previsão de movimento</h3>
+<h3>🔮 Previsão de movimento <small>(base simulada)</small></h3>
 <p>Pico histórico: <strong><?=$e($fc['peak']['day'])?> de <?=$e($fc['peak']['band'])?></strong>.
 Hora fraca: <strong><?=$e($fc['weak']['day'])?> de <?=$e($fc['weak']['band'])?></strong>.
 Sugestão do Dom: <?=htmlspecialchars($fc['suggestion'])?></p>
@@ -538,6 +544,15 @@ document.querySelector('#block-form').addEventListener('submit',async e=>{e.prev
  body:JSON.stringify(Object.fromEntries(new FormData(e.target)))})).json();
  document.querySelector('#block-msg').textContent=d.ok?' ✅ Folga bloqueada, o Dom não agenda nesse horário.':' ⚠️ Erro';});
 </script>
+<h3>⏳ Fila de espera e avisos de vaga</h3>
+<?php $wait=$p->query("SELECT w.*,b.name bn FROM waitlist w LEFT JOIN barbers b ON b.id=w.barber_id ORDER BY w.id DESC LIMIT 12")->fetchAll();
+$notifs=$p->query('SELECT * FROM notifications ORDER BY id DESC LIMIT 8')->fetchAll(); ?>
+<?php if($wait):?><table><tr><th>Cliente</th><th>Barbeiro</th><th>Dia</th><th>Status</th><th>Aviso</th></tr>
+<?php foreach($wait as $w):?><tr><td><?=htmlspecialchars($w['name'])?></td><td><?=$e($w['bn'])?></td>
+<td><?=date('d/m',strtotime($w['date']))?></td><td><span class="badge"><?=$e($w['status']??'aguardando')?></span></td>
+<td><?=htmlspecialchars($w['notified_message']??'—')?></td></tr><?php endforeach;?></table>
+<?php else:?><p>Ninguém na fila de espera agora. Quando um horário lotar, o Dom oferece a fila; ao cancelar/remarcar, o primeiro da fila é avisado aqui no sistema.</p><?php endif;?>
+<?php foreach($notifs as $n):?><div class="alert">🔔 <?=htmlspecialchars($n['message'])?> <small><?=htmlspecialchars(substr($n['created_at'],0,16))?></small></div><?php endforeach;?>
 <h3>Clientes, etiquetas, aniversário e retorno</h3><table><tr><th>Nome</th><th>Etiquetas</th><th>Clube</th><th>Créditos</th><th>Última visita</th><th>Ação</th></tr>
 <?php foreach($clients as $c): $sumido=$c['last_visit']&&strtotime($c['last_visit'])<strtotime('-30 days'); $aniv=$c['birthday']===date('m-d');?>
 <tr><td><?=htmlspecialchars($c['name'])?></td><td><?=htmlspecialchars($c['tags'])?><?=$aniv?' <span class="badge">🎂 hoje</span>':''?><?=$sumido?' <span class="badge">sumido</span>':''?></td>
