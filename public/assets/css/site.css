@@ -59,11 +59,16 @@ a{color:var(--gold2)}img{max-width:100%;display:block}
  background:none;border:0;cursor:pointer;padding:0;animation:dom-float 3.4s ease-in-out infinite}
 .hero-dom img{width:100%;height:auto;display:block;border:0;border-radius:0;box-shadow:none;background:none;
  object-fit:contain;filter:drop-shadow(0 14px 18px rgba(0,0,0,.55))}
-.dom-tag{position:absolute;left:-72%;top:14%;background:var(--gold2);color:var(--ink);font-family:Oswald,sans-serif;font-weight:700;
- text-transform:uppercase;letter-spacing:.05em;padding:.55rem .8rem;border-radius:4px;transform:rotate(-5deg);
- box-shadow:5px 5px 0 #000;text-align:left;line-height:1.15}
-.dom-tag small{display:block;font-family:Archivo,sans-serif;font-weight:600;text-transform:none;letter-spacing:0;font-size:.72rem}
-.dom-tag:after{content:"";position:absolute;right:-9px;top:45%;border:6px solid transparent;border-left-color:var(--gold2);border-right:0}
+/* balão de fala do Dom: acima da cabeça, rabinho apontando pra boca,
+   sem cobrir o rosto (a antiga placa ficava em frente à cara dele) */
+.dom-bubble{position:absolute;right:10%;bottom:89%;z-index:5;width:max-content;max-width:240px;white-space:nowrap;pointer-events:none;
+ background:linear-gradient(180deg,#fff8e6 0%,var(--gold2) 78%);color:var(--ink);font-family:Oswald,sans-serif;font-weight:700;
+ text-transform:uppercase;letter-spacing:.05em;padding:.55rem .9rem;border:3px solid #000;border-radius:20px;
+ transform:rotate(-3deg);box-shadow:5px 5px 0 rgba(0,0,0,.85);text-align:left;line-height:1.15}
+.dom-bubble small{display:block;font-family:Archivo,sans-serif;font-weight:600;text-transform:none;letter-spacing:0;font-size:.72rem}
+.dom-bubble:after{content:"";position:absolute;z-index:-1;right:30px;bottom:-12px;width:20px;height:20px;
+ background:var(--gold2);border-right:3px solid #000;border-bottom:3px solid #000;
+ border-bottom-right-radius:5px;transform:rotate(52deg) skew(14deg,14deg)}
 @keyframes dom-float{0%,100%{transform:translateY(0) rotate(-1.2deg)}50%{transform:translateY(-14px) rotate(1.2deg)}}
 .seal{position:absolute;z-index:4;left:clamp(.8rem,4vw,4rem);top:6%;width:clamp(104px,12vw,150px);aspect-ratio:1;color:var(--gold2)}
 .seal svg{width:100%;height:100%;animation:seal-spin 16s linear infinite}
@@ -220,7 +225,9 @@ footer{border-top:3px solid var(--gold);padding:2rem 1.2rem 6.5rem;text-align:ce
  .teia-wrap{grid-template-columns:1fr}
  .hero{min-height:calc(100svh - 54px)}
  .hero-dom{bottom:auto;top:104px;width:82px;right:.4rem}
- .dom-tag{left:auto;right:88%;top:30%;font-size:.72rem;white-space:nowrap}
+ .dom-bubble{right:4%;bottom:97%;font-size:.78rem;padding:.42rem .65rem;border-width:2px;border-radius:15px}
+ .dom-bubble small{font-size:.62rem}
+ .dom-bubble:after{right:22px;bottom:-9px;width:15px;height:15px;border-right-width:2px;border-bottom-width:2px}
  .kicker{font-size:.66rem;letter-spacing:.2em;gap:.6rem}
  .logo small{display:none}
  .top .btn{white-space:nowrap;padding:.55rem .8rem;font-size:.85rem}

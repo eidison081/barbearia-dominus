@@ -269,7 +269,7 @@ if($uri==='/'||$uri==='/fluxo'){ head('Início'); ?>
  <text><textPath href="#circ">DOMINUS • BARBEARIA PREMIUM • DESDE O PRIMEIRO CORTE • </textPath></text></svg><span>♛</span></div>
  <button class="hero-dom" data-open-flow aria-label="Conversar com o Dom, mascote da Dominus">
   <img src="/assets/img/dom-acenar-livre.png" alt="Dom, mascote da Dominus acenando">
-  <span class="dom-tag">Fala comigo 👆<small>agenda, loja e clube no papo</small></span></button>
+  <span class="dom-bubble">Fala comigo<small>agenda, loja e clube no papo</small></span></button>
  <div class="hero-in">
   <p class="kicker"><span></span>Barbearia premium · Seg a Sáb 9h–20h<span></span></p>
   <h1>DOMINUS</h1>
