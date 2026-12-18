@@ -2,6 +2,7 @@
 <title><?=htmlspecialchars($t)?> — Barbearia Dominus</title><meta name="description" content="Barbearia Dominus: corte, barba, clube e loja. Agende conversando com o Dom.">
 <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48"><link rel="icon" type="image/png" sizes="32x32" href="/assets/img/favicon-32.png"><link rel="apple-touch-icon" sizes="180x180" href="/assets/img/apple-touch-icon.png"><meta name="theme-color" content="#0a0a0a">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Archivo:wght@400;600;800&display=swap" rel="stylesheet">
+<?php $u=parse_url($_SERVER['REQUEST_URI']??'/',PHP_URL_PATH); if($u==='/'||$u==='/fluxo'): ?><link rel="preload" as="image" type="image/webp" href="/assets/img/barbearia.webp" imagesrcset="/assets/img/barbearia-960.webp 960w, /assets/img/barbearia.webp 1600w" imagesizes="100vw" fetchpriority="high"><?php elseif($u==='/loja'): ?><link rel="preload" as="image" type="image/webp" href="/assets/img/loja.webp" imagesrcset="/assets/img/loja-960.webp 960w, /assets/img/loja.webp 1400w" imagesizes="100vw" fetchpriority="high"><?php endif; ?>
 <link rel="stylesheet" href="/assets/css/site.css">
 <meta name="csrf-token" content="<?=htmlspecialchars($GLOBALS['csrf']??'',ENT_QUOTES)?>">
 <script>/* F2: token CSRF automático (demo aberta, sem senha) em toda chamada /api/ */
@@ -21,10 +22,10 @@ function foot($cfg){ ?></main><footer><p class="foot-giant" aria-hidden="true">D
 <p><a href="https://wa.me/<?=$cfg['whatsapp']?>?text=Ol%C3%A1!%20Quero%20agendar%20na%20Dominus" target="_blank" rel="noopener">WhatsApp demonstrativo</a> · Demonstração sem senha para avaliação</p>
 <p class="demo-links">Área de demonstração (professor): <a href="/painel">Painel do dono</a> · <a href="/teia">Teia do fluxo</a> · <a href="/tv">Modo TV</a></p></footer>
 <div id="dom-widget" aria-live="polite">
- <button id="dom-fab" aria-label="Conversar com o Dom"><img id="dom-fab-img" src="/assets/img/dom-acenar.webp" alt="Dom, mascote da Dominus"><span>Fala com o Dom</span></button>
- <figure id="dom-big" hidden aria-hidden="true"><img id="dom-big-img" src="/assets/img/dom-acenar-livre.png" alt=""></figure>
+ <button id="dom-fab" aria-label="Conversar com o Dom"><img id="dom-fab-img" width="192" height="216" decoding="async" src="/assets/img/dom-acenar.webp" alt="Dom, mascote da Dominus"><span>Fala com o Dom</span></button>
+ <figure id="dom-big" hidden aria-hidden="true"><img id="dom-big-img" width="360" height="405" decoding="async" src="/assets/img/dom-acenar-livre.webp" alt=""></figure>
  <section id="chat" hidden aria-label="Conversa com o Dom">
-  <div class="chat-head"><img id="chat-dom" src="/assets/img/dom-acenar.webp" alt=""><div><strong>Dom · Dominus</strong><small id="chat-status">online agora</small></div>
+  <div class="chat-head"><img id="chat-dom" width="192" height="216" decoding="async" src="/assets/img/dom-acenar.webp" alt=""><div><strong>Dom · Dominus</strong><small id="chat-status">online agora</small></div>
   <button id="chat-close" aria-label="Fechar conversa">✕</button></div>
   <div id="chat-msgs" role="log" aria-live="polite"></div>
   <div id="chat-opts"></div>

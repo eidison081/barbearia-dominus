@@ -10,3 +10,17 @@ RewriteCond %{REQUEST_FILENAME} !-f
 RewriteCond %{REQUEST_FILENAME} !-d
 RewriteRule ^(.*)$ public/index.php [L]
 Options -Indexes
+
+# Cache longo de imagens/estáticos (nomes versionados pela troca de arquivo + Ctrl+F5 na demo)
+<IfModule mod_expires.c>
+ExpiresActive On
+ExpiresByType image/webp "access plus 30 days"
+ExpiresByType image/png "access plus 30 days"
+ExpiresByType image/x-icon "access plus 30 days"
+ExpiresByType text/css "access plus 7 days"
+</IfModule>
+<IfModule mod_headers.c>
+<FilesMatch "\.(webp|png|ico)$">
+Header set Cache-Control "public, max-age=2592000"
+</FilesMatch>
+</IfModule>

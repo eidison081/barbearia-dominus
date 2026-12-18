@@ -191,7 +191,7 @@ foreach($cutsAll as $c):?><option><?=$e($c['name'])?></option><?php endforeach;?
 <p><label>📸 Foto do corte <input type="file" id="rate-photo" accept="image/*"></label></p>
 <button class="btn gold" type="submit">Publicar avaliação</button><p id="rate-msg" role="status"></p></form>
 <div class="gallery-grid" id="gallery"><?php $gal=$p->query("SELECT * FROM ratings WHERE photo IS NOT NULL ORDER BY id DESC LIMIT 12")->fetchAll();
-foreach($gal as $g):?><figure class="gallery-card"><img src="<?=$e($g['photo'])?>" alt="Foto do corte <?=$e($g['cut_name'])?>" loading="lazy">
+foreach($gal as $g):?><figure class="gallery-card"><img src="<?=$e($g['photo'])?>" alt="Foto do corte <?=$e($g['cut_name'])?>" loading="lazy" decoding="async" width="800" height="600">
 <figcaption><strong><?=htmlspecialchars($g['name'])?></strong> <?=str_repeat('⭐',(int)$g['stars'])?><br>
 <?=htmlspecialchars($g['comment'])?><br><small><?=$e($g['cut_name'])?></small></figcaption></figure><?php endforeach;?></div></section>
 <script>
@@ -221,10 +221,21 @@ foreach($cutsAll as $c):?><option value="<?=$e($c['name'])?>" data-img="/assets/
 <canvas id="sim-canvas" width="800" height="1000" aria-label="Prévia do simulador"></canvas></div></section>
 <script>
 const cv=document.querySelector('#sim-canvas'),g=cv.getContext('2d');let userImg=null,cutImg=new Image();
+function drawCover(img,focusY){ /* cover: preenche 800x760 sem distorcer (antes o corte era forcado a 800x760 e esticava) */
+ const sc=Math.max(800/img.width,760/img.height),w=img.width*sc,h=img.height*sc;
+ g.save();g.beginPath();g.rect(0,0,800,760);g.clip();
+ g.drawImage(img,(800-w)/2,(760-h)*focusY,w,h);g.restore();}
 function drawSim(){g.fillStyle='#0a0a0a';g.fillRect(0,0,800,1000);
- if(userImg){const sc=Math.max(800/userImg.width,760/userImg.height);
-  g.drawImage(userImg,(800-userImg.width*sc)/2,0,userImg.width*sc,userImg.height*sc);}
- else if(cutImg.complete){g.drawImage(cutImg,0,0,800,760);}
+ if(userImg&&userImg.width)drawCover(userImg,0.15);
+ else if(cutImg.complete&&cutImg.width){ /* foto do corte inteira (contain) sobre fundo desfocado: sem esticar nem cortar o rosto */
+  g.save();g.beginPath();g.rect(0,0,800,760);g.clip();
+  try{g.filter='blur(30px) brightness(.65)';}catch(e){}
+  const bs=Math.max(800/cutImg.width,760/cutImg.height);
+  g.drawImage(cutImg,(800-cutImg.width*bs)/2,(760-cutImg.height*bs)*0.12,cutImg.width*bs,cutImg.height*bs);
+  try{g.filter='none';}catch(e){}
+  const fs=Math.min(800/cutImg.width,760/cutImg.height);
+  g.drawImage(cutImg,(800-cutImg.width*fs)/2,(760-cutImg.height*fs)/2,cutImg.width*fs,cutImg.height*fs);
+  g.restore();}
  g.strokeStyle='#d4a72c';g.lineWidth=14;g.strokeRect(14,14,772,972);
  g.fillStyle='#0a0a0a';g.fillRect(0,760,800,240);
  g.fillStyle='#f3c94f';g.font='700 54px Oswald, sans-serif';g.textAlign='center';
@@ -285,7 +296,7 @@ if($uri==='/'||$uri==='/fluxo'){ head('Início'); ?>
  <div class="seal" aria-hidden="true"><svg viewBox="0 0 200 200"><defs><path id="circ" d="M100,100 m-78,0 a78,78 0 1,1 156,0 a78,78 0 1,1 -156,0"/></defs>
  <text><textPath href="#circ">DOMINUS • BARBEARIA PREMIUM • DESDE O PRIMEIRO CORTE • </textPath></text></svg><span>♛</span></div>
  <button class="hero-dom" data-open-flow aria-label="Conversar com o Dom, mascote da Dominus">
-  <img src="/assets/img/dom-acenar-livre.png" alt="Dom, mascote da Dominus acenando">
+  <img src="/assets/img/dom-acenar-livre.webp" width="360" height="405" fetchpriority="high" decoding="async" alt="Dom, mascote da Dominus acenando">
   <span class="dom-bubble">Fala comigo<small>agenda, loja e clube no papo</small></span></button>
  <div class="hero-in">
   <p class="kicker"><span></span>Barbearia premium · Seg a Sáb 9h–20h<span></span></p>
@@ -310,7 +321,7 @@ if($uri==='/'||$uri==='/fluxo'){ head('Início'); ?>
 <section class="band cuts-band" id="cortes"><span class="ghost-num light" aria-hidden="true">✂</span>
  <div class="wrap"><p class="eyebrow">Catálogo da casa · 15 cortes</p><h2 class="display">Escolhe teu <em>corte</em></h2>
  <div class="cuts-strip"><?php $topCuts=$p->query('SELECT * FROM cuts ORDER BY popularity DESC LIMIT 4')->fetchAll(); foreach($topCuts as $n=>$c):?>
-  <article class="cut-card tilt-<?=$n%2?'r':'l'?>"><a href="/cortes/<?=$e($c['slug'])?>"><img src="/assets/img/cortes/<?=$e($c['img'])?>" alt="Corte <?=$e($c['name'])?>" loading="lazy"></a>
+  <article class="cut-card tilt-<?=$n%2?'r':'l'?>"><a href="/cortes/<?=$e($c['slug'])?>"><img src="/assets/img/cortes/<?=$e($c['img'])?>" alt="Corte <?=$e($c['name'])?>" loading="lazy" decoding="async" width="720" height="1280"></a>
    <h3><?=$e($c['name'])?></h3><p class="cut-meta"><?=$money($c['price'])?> · <?=$e($c['duration'])?> min · manutenção <?=$e($c['maintenance'])?></p>
    <button class="btn gold" data-open-flow data-cut="<?=$e($c['slug'])?>">Agendar esse corte</button></article><?php endforeach;?></div>
  <p class="cuts-more"><a class="btn ghost big" href="/cortes">Ver os 15 cortes ✂️</a>
@@ -318,7 +329,7 @@ if($uri==='/'||$uri==='/fluxo'){ head('Início'); ?>
 
 <section class="band barbers-band"><span class="ghost-num light" aria-hidden="true">02</span>
  <div class="wrap mosaic">
-  <figure class="mosaic-main"><img src="/assets/img/barbeiro.webp" alt="Barbeiro da Dominus trabalhando"><figcaption>Na cadeira, sem pressa. No papo, sem espera.</figcaption></figure>
+  <figure class="mosaic-main"><img src="/assets/img/barbeiro.webp" width="1200" height="675" loading="lazy" decoding="async" alt="Barbeiro da Dominus trabalhando"><figcaption>Na cadeira, sem pressa. No papo, sem espera.</figcaption></figure>
   <div class="mosaic-side"><p class="eyebrow">Quem comanda a navalha</p><h2 class="display">Barbeiros <em>mestres</em></h2>
   <?php foreach($barbers as $n=>$b):?><article class="barber-card tilt-<?=$n%2?'r':'l'?>"><span class="bc-num">0<?=$n+1?></span>
    <div><h3><?=htmlspecialchars($b['name'])?></h3><p><?=htmlspecialchars($b['specialty'])?></p></div><span class="bc-rate">⭐ <?=$e($b['rating'])?></span></article><?php endforeach;?>
@@ -388,7 +399,7 @@ loadQueue();setInterval(loadQueue,15000);
 <section class="band gallery-band"><span class="ghost-num light" aria-hidden="true">07</span>
  <div class="wrap"><p class="eyebrow">Quem já sentou na cadeira · avaliações demonstrativas</p><h2 class="display">Avaliações <em>com foto</em></h2>
  <div class="gallery-grid"><?php $gal=$p->query("SELECT * FROM ratings WHERE photo IS NOT NULL ORDER BY id DESC LIMIT 6")->fetchAll();
-  foreach($gal as $g):?><figure class="gallery-card"><img src="<?=$e($g['photo'])?>" alt="Foto do corte <?=$e($g['cut_name'])?>" loading="lazy">
+  foreach($gal as $g):?><figure class="gallery-card"><img src="<?=$e($g['photo'])?>" alt="Foto do corte <?=$e($g['cut_name'])?>" loading="lazy" decoding="async" width="800" height="600">
   <figcaption><strong><?=htmlspecialchars($g['name'])?></strong> <?=str_repeat('⭐',(int)$g['stars'])?><br>
   <?=htmlspecialchars($g['comment'])?><br><small><?=$e($g['cut_name'])?></small></figcaption></figure><?php endforeach;?></div>
  <p><a class="btn gold big" href="/avaliacoes">⭐ Avaliar com foto</a>
@@ -402,7 +413,7 @@ if($uri==='/cortes'||str_starts_with($uri,'/cortes/')){
   if(!$c){ http_response_code(404); head('Corte não encontrado'); echo '<section class="blk"><h2>Corte não encontrado</h2><p><a href="/cortes">Ver catálogo</a></p></section>'; foot($cfg); exit; }
   head($c['name']); ?>
 <section class="cut-detail"><div class="wrap cut-detail-grid">
- <figure class="cut-detail-photo tilt-l"><img src="/assets/img/cortes/<?=$e($c['img'])?>" alt="Homem com corte <?=$e($c['name'])?>"></figure>
+ <figure class="cut-detail-photo tilt-l"><img src="/assets/img/cortes/<?=$e($c['img'])?>" width="720" height="1280" fetchpriority="high" decoding="async" alt="Homem com corte <?=$e($c['name'])?>"></figure>
  <div><p class="eyebrow">Catálogo Dominus</p><h2 class="display giant"><?=$e($c['name'])?></h2>
  <p class="cut-desc"><?=$e($c['descr'])?></p>
  <ul class="cut-facts"><li>💰 <?=$money($c['price'])?></li><li>⏱️ <?=$e($c['duration'])?> minutos</li>
@@ -433,7 +444,7 @@ if($uri==='/cortes'||str_starts_with($uri,'/cortes/')){
  <button class="btn gold" type="submit">Filtrar</button></form>
  <p role="status"><?=count($cuts)?> corte(s) encontrado(s)</p>
  <div class="cuts-grid"><?php foreach($cuts as $n=>$c):?>
-  <article class="cut-card tilt-<?=$n%2?'r':'l'?>"><a href="/cortes/<?=$e($c['slug'])?>"><img src="/assets/img/cortes/<?=$e($c['img'])?>" alt="Corte <?=$e($c['name'])?>" loading="lazy"></a>
+  <article class="cut-card tilt-<?=$n%2?'r':'l'?>"><a href="/cortes/<?=$e($c['slug'])?>"><img src="/assets/img/cortes/<?=$e($c['img'])?>" alt="Corte <?=$e($c['name'])?>" loading="lazy" decoding="async" width="720" height="1280"></a>
    <span class="cut-tag"><?=$e(explode(',',$c['tags'])[0])?></span><h3><?=$e($c['name'])?></h3><p><?=$e($c['descr'])?></p>
    <p class="cut-meta"><?=$money($c['price'])?> · <?=$e($c['duration'])?> min · manutenção <?=$e($c['maintenance'])?></p>
    <div class="cta"><button class="btn gold" data-open-flow data-cut="<?=$e($c['slug'])?>">Agendar esse corte</button>
@@ -443,7 +454,7 @@ if($uri==='/cortes'||str_starts_with($uri,'/cortes/')){
 <?php foot($cfg); exit; }
 if($uri==='/loja'){ head('Loja'); ?><section class="shop-hero"><div class="wrap"><p class="eyebrow">Vitrine escura · retirada na casa</p>
 <h2 class="display giant">Loja <em>Dominus</em></h2><p>Os mesmos produtos que usamos na cadeira. Compra aqui ou pede pro Dom no fluxo.</p></div></section>
-<section class="blk shop-page"><div class="split shop-split"><img class="shop-photo tilt-l" src="/assets/img/loja.webp" alt="Prateleira de produtos Dominus">
+<section class="blk shop-page"><div class="split shop-split"><img class="shop-photo tilt-l" src="/assets/img/loja.webp" srcset="/assets/img/loja-960.webp 960w, /assets/img/loja.webp 1400w" sizes="(max-width:900px) 100vw, 50vw" width="1400" height="788" loading="lazy" decoding="async" alt="Prateleira de produtos Dominus">
 <div>
 <div class="card"><h3>🛒 Carrinho</h3><div id="cart">Vazio por enquanto.</div>
 <p><input id="buyer" placeholder="Teu nome" aria-label="Teu nome"></p>

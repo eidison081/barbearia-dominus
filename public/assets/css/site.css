@@ -35,6 +35,7 @@ a{color:var(--gold2)}img{max-width:100%;display:block}
 /* HERO imersivo full-bleed, título central gigante, Dom protagonista */
 .hero{position:relative;min-height:calc(100svh - 58px);display:flex;flex-direction:column;justify-content:flex-end;overflow:hidden;isolation:isolate}
 .hero-photo{position:absolute;inset:0;background:url('/assets/img/barbearia.webp') center 38%/cover;transform:scale(1.04);z-index:-2}
+@media(max-width:900px){.hero-photo{background-image:url('/assets/img/barbearia-960.webp')}.shop-hero{background-image:linear-gradient(180deg,rgba(10,8,6,.55),rgba(10,8,6,.96)),url('/assets/img/loja-960.webp')}}
 .hero-shade{position:absolute;inset:0;z-index:-1;background:
  radial-gradient(60% 45% at 50% 88%,rgba(212,167,44,.28),transparent 70%),
  linear-gradient(180deg,rgba(10,8,6,.42) 0%,rgba(10,8,6,.05) 34%,rgba(10,8,6,.55) 62%,rgba(10,8,6,.97) 100%)}
@@ -55,7 +56,7 @@ a{color:var(--gold2)}img{max-width:100%;display:block}
 .hero-stats b{font-family:Oswald,sans-serif;font-size:1.5rem;color:var(--gold2);display:block;line-height:1}
 .hero-stats span{font-size:.8rem;color:var(--mut);text-transform:uppercase;letter-spacing:.12em}
 .hero-dom{position:absolute;z-index:4;right:clamp(.4rem,1.6vw,1.6rem);bottom:104px;width:clamp(104px,11vw,158px);
- background:none;border:0;cursor:pointer;padding:0;animation:dom-float 3.4s ease-in-out infinite}
+ background:none;border:0;cursor:pointer;padding:0;animation:dom-float 4.4s cubic-bezier(.37,0,.63,1) infinite}
 .hero-dom img{width:100%;height:auto;display:block;border:0;border-radius:0;box-shadow:none;background:none;
  object-fit:contain;filter:drop-shadow(0 14px 18px rgba(0,0,0,.55))}
 /* balão de fala do Dom: acima da cabeça, rabinho apontando pra boca,
@@ -68,7 +69,8 @@ a{color:var(--gold2)}img{max-width:100%;display:block}
 .dom-bubble:after{content:"";position:absolute;z-index:-1;right:30px;bottom:-12px;width:20px;height:20px;
  background:var(--gold2);border-right:3px solid #000;border-bottom:3px solid #000;
  border-bottom-right-radius:5px;transform:rotate(52deg) skew(14deg,14deg)}
-@keyframes dom-float{0%,100%{transform:translateY(0) rotate(-1.2deg)}50%{transform:translateY(-14px) rotate(1.2deg)}}
+@keyframes dom-float{0%,100%{transform:translateY(0) rotate(-.8deg)}50%{transform:translateY(-8px) rotate(.8deg)}}
+.hero-dom .hero-dom-over{position:absolute;inset:0;width:100%;height:100%;opacity:0;pointer-events:none}
 .seal{position:absolute;z-index:4;left:clamp(.8rem,4vw,4rem);top:6%;width:clamp(104px,12vw,150px);aspect-ratio:1;color:var(--gold2)}
 .seal svg{width:100%;height:100%} /* selo estático: movimento só Dom/marquee/cartão */
 .seal text{font-family:Oswald,sans-serif;font-size:16.5px;font-weight:600;letter-spacing:.24em;fill:var(--gold2)}

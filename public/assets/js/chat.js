@@ -9,7 +9,7 @@ async function send(text,choice){if(window.DomAnim)DomAnim.armSleep();const t=ad
  try{const r=await fetch('/api/flow',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({state,input:text,choice})});
   const d=await r.json();t.remove();state=d.state||state;pose(d.pose||'acenar');
   for(const m of d.messages){addMsg(m);await new Promise(r2=>setTimeout(r2,260));}
-  setOpts(d.options);if((d.options||[]).length&&!['comemorar','dormir'].includes(d.pose))pose('apontar');if(window.__teiaLight)window.__teiaLight(d.visited||[]);
+  setOpts(d.options);if((d.options||[]).length&&!['comemorar','dormir','apontar'].includes(d.pose)){/* não corta o gesto: aponta só depois dele terminar */const tok=d.pose,espera={acenar:2000,joinha:1350,pensar:3500}[tok]||2000;setTimeout(()=>{if(window.DomAnim&&DomAnim.state().pose===tok)pose('apontar');},espera);}if(window.__teiaLight)window.__teiaLight(d.visited||[]);
  }catch(e){t.textContent='Ops, tropecei aqui. Tenta de novo?';}}
 let pendingChoice='';
 function openChat(){chat.hidden=false;const db=$('#dom-big');if(db)db.hidden=false;document.body.classList.add('chat-open');pose('acenar');

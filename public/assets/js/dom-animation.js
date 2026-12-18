@@ -1,4 +1,10 @@
 /* Dom Animation Engine — MOTOR ÚNICO + VIDA CORPORAL (17/12/2026).
+   FLUIDEZ (18/12/2026): movimento limpo, tipo emoji vivo trabalhando —
+   easing senoidal POR SEGMENTO (velocidade zero em cada reversão, sem
+   tranco nem overshoot), gestos encadeados partindo da pose atual com
+   blend longo, respiração contínua em camada separada, idle vivo sem
+   buracos, crossfades longos e durações do rig e das poses pequenas
+   sincronizadas. Nada corta: tudo desacelera e acelera de novo.
    Hierarquia real de articulações, gestos coordenados com antecipação,
    overshoot, follow-through, assimetria e variação a cada execução.
    Grande: rig articulado 2.5D (peças em /assets/img/partes/); pequenos: crossfade.
@@ -14,9 +20,15 @@
 var POSES=['acenar','apontar','comemorar','joinha','pensar','dormir'];
 var reduced=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
 var state={pose:'acenar',mode:'idle',token:0};
-var targets=[],idleTimer=null,sleepTimer=null,breathAnims=[],breathSlow=null,inited=false,rigInited=false;
-function srcFor(t,p){return t.big?'/assets/img/dom-'+p+'-livre.png':'/assets/img/dom-'+p+'.webp';}
-function preload(){POSES.forEach(function(p){['-livre.png','.webp'].forEach(function(s){var i=new Image();i.src='/assets/img/dom-'+p+s;});});}
+var EASE='cubic-bezier(.37,0,.63,1)'; /* seno: entra e sai macio */
+function smooth(frames){return frames.map(function(fr,i){
+  var o={};for(var k in fr)o[k]=fr[k];
+  if(i<frames.length-1)o.easing=EASE;return o;});}
+var targets=[],idleTimer=null,idleCount=0,idleGesture=0,sleepTimer=null,breathAnims=[],breathSlow=null,inited=false,rigInited=false;
+function srcFor(t,p){return t.big?'/assets/img/dom-'+p+'-livre.webp':'/assets/img/dom-'+p+'.webp';}
+/* poses pequenas só no tempo ocioso; rig/peças e poses grandes sob demanda (não disputam banda com o hero) */
+function preload(){var run=function(){POSES.forEach(function(p){var i=new Image();i.decoding='async';i.src='/assets/img/dom-'+p+'.webp';});};
+ if(window.requestIdleCallback)requestIdleCallback(run,{timeout:2500});else setTimeout(run,1200);}
 /* Palco: .dom-stage (respiração) > .dom-body (movimento) > 2 camadas (crossfade).
    Respiração e movimento em elementos diferentes: nunca disputam transform.
    As duas camadas vivem dentro de .dom-body: movem juntas, sem rastro. */
@@ -30,11 +42,46 @@ function stage(img,big){
   img.classList.add('dom-layer','dom-base');
   return {img:img,over:over,wrap:wrap,body:body,big:!!big,fade:null,bodyAnim:null,shown:'acenar'};
 }
+/* Hero: Dom troca de pose (imagens livres) em ciclo, não fica só de mão
+   levantada pulando. Pausa com chat aberto, aba oculta ou reduced-motion. */
+function heroCycle(){
+  if(reduced)return;
+  var btn=document.querySelector('.hero-dom');if(!btn)return;
+  var img=btn.querySelector('img');if(!img)return;
+  var over=img.cloneNode();over.removeAttribute('id');over.className='hero-dom-over';
+  over.alt='';over.setAttribute('aria-hidden','true');btn.appendChild(over);
+  var seq=['acenar','apontar','comemorar','joinha','pensar'],i=0,busy=false;
+  var run=function(){seq.forEach(function(p){var im=new Image();im.decoding='async';im.src='/assets/img/dom-'+p+'-livre.webp';});};
+  if(window.requestIdleCallback)requestIdleCallback(run,{timeout:3000});else setTimeout(run,1500);
+  setInterval(function(){
+    var chat=document.querySelector('#chat');
+    if(busy||document.hidden||(chat&&!chat.hidden))return;
+    busy=true;i=(i+1)%seq.length;
+    over.src='/assets/img/dom-'+seq[i]+'-livre.webp';
+    var go=function(){
+      if(!over.animate){img.src=over.src;busy=false;return;}
+      var a=over.animate([{opacity:0,transform:'translateY(6px) scale(.985)'},
+                          {opacity:1,transform:'translateY(0) scale(1)'}],
+                         {duration:700,easing:EASE,fill:'forwards'});
+      img.animate([{opacity:1},{opacity:.25}],{duration:700,easing:EASE,fill:'forwards'});
+      a.onfinish=function(){img.src=over.src;
+        img.getAnimations().forEach(function(x){x.cancel();});
+        over.style.opacity='0';try{a.cancel();}catch(e){}busy=false;};
+    };
+    if(over.decode)over.decode().then(go).catch(go);else go();
+  },4600);
+}
 function init(){
   if(inited)return;inited=true;
   targets=[stage(document.querySelector('#dom-fab-img'),false),
            stage(document.querySelector('#chat-dom'),false)].filter(Boolean);
-  preload();breathe();scheduleIdle();initRig();
+  preload();breathe();scheduleIdle();heroCycle();
+  /* rig pré-carrega no tempo ocioso (depois do hero) e ao primeiro sinal de
+     intenção de abrir o chat: quando reagir, o gesto já está pronto */
+  var warm=function(){initRig();};
+  if(window.requestIdleCallback)requestIdleCallback(warm,{timeout:4000});else setTimeout(warm,2500);
+  ['#dom-fab','.hero-dom'].forEach(function(sel){var el=document.querySelector(sel);
+    if(el){el.addEventListener('pointerenter',warm);el.addEventListener('focus',warm);}});
   var big=document.querySelector('#dom-big');
   if(big)big.addEventListener('click',function(){wake();});
 }
@@ -48,11 +95,11 @@ function breathe(){
   breathAnims.forEach(function(a){try{a.cancel();}catch(e){}});breathAnims=[];
   targets.forEach(function(t){
     if(!t.wrap.animate)return;
-    breathAnims.push(t.wrap.animate([
-      {transform:'translateY(0) rotate(-.5deg) scale(1,1)'},
-      {transform:'translateY('+(slow?-1:-3)+'px) rotate(.5deg) scale(1.005,'+(slow?1.008:1.015)+')'},
-      {transform:'translateY(0) rotate(-.5deg) scale(1,1)'}
-    ],{duration:slow?5200:3400,iterations:Infinity,easing:'ease-in-out'}));
+    breathAnims.push(t.wrap.animate(smooth([
+      {transform:'translateY(0) rotate(-.35deg) scale(1,1)'},
+      {transform:'translateY('+(slow?-1:-2)+'px) rotate(.35deg) scale(1.004,'+(slow?1.007:1.012)+')'},
+      {transform:'translateY(0) rotate(-.35deg) scale(1,1)'}
+    ]),{duration:slow?5600:3800,iterations:Infinity,easing:'linear'}));
   });
 }
 /* Crossfade cancelável: cada troca cancela a anterior e carrega o token da
@@ -60,20 +107,24 @@ function breathe(){
 function crossfade(p,token){
   targets.forEach(function(t){
     var next=srcFor(t,p);
-    if(t.fade){try{t.fade.cancel();}catch(e){}t.fade=null;}
+    if(t.fade){try{t.fade.cancel();}catch(e){}t.fade=null;t.img.getAnimations().forEach(function(x){x.cancel();});t.img.style.opacity='1';}
     t.over.style.opacity='0';
     if(t.shown===p&&t.img.getAttribute('src')===next)return;
     if(reduced||!t.over.animate){t.img.src=next;t.shown=p;return;}
     t.over.src=next;
     var start=function(){
       if(token!==state.token)return; /* troca velha: ignora */
-      var a=t.over.animate([{opacity:0},{opacity:1}],{duration:220,easing:'ease-out',fill:'forwards'});
+      var a=t.over.animate([{opacity:0,transform:'translateY(4px) scale(.99)'},
+                            {opacity:1,transform:'translateY(0) scale(1)'}],
+                           {duration:460,easing:EASE,fill:'forwards'});
+      t.img.animate([{opacity:1},{opacity:.3}],{duration:460,easing:EASE,fill:'forwards'});
       t.fade=a;
       a.onfinish=function(){
         /* sempre limpa a camada de cima: fill forwards de troca velha
            nunca fica aplicando opacidade 1 com pose antiga (fantasma) */
         if(token===state.token){t.img.src=next;t.shown=p;}
-        t.over.style.opacity='0';
+        t.img.getAnimations().forEach(function(x){if(x!==a)x.cancel();});
+        t.img.style.opacity='1';t.over.style.opacity='0';
         try{a.cancel();}catch(e){}
         if(t.fade===a)t.fade=null;
       };
@@ -82,12 +133,12 @@ function crossfade(p,token){
   });
 }
 var MOVES={
-  acenar:[{transform:'rotate(0)'},{transform:'rotate(-4deg) translateY(-5px)'},{transform:'rotate(4deg)'},{transform:'rotate(0)'}],
+  acenar:[{transform:'rotate(0)'},{transform:'rotate(-8deg) translateY(-8px)'},{transform:'rotate(8deg)'},{transform:'rotate(-6deg) translateY(-5px)'},{transform:'rotate(0)'}],
   /* apontar: inclina pras opções, segura, volta */
   apontar:[{transform:'translateX(0) rotate(0)',offset:0},{transform:'translateX(16px) rotate(4deg)',offset:.18},
            {transform:'translateX(11px) rotate(3deg)',offset:.45},{transform:'translateX(16px) rotate(4deg)',offset:.7},
            {transform:'translateX(0) rotate(0)',offset:1}],
-  comemorar:[{transform:'rotate(0) translateY(0)'},{transform:'rotate(-7deg) translateY(-16px)'},{transform:'rotate(7deg) translateY(0)'},{transform:'rotate(-7deg) translateY(-16px)'},{transform:'rotate(7deg) translateY(0)'},{transform:'rotate(0) translateY(0)'}],
+  comemorar:[{transform:'rotate(0) translateY(0)'},{transform:'rotate(-11deg) translateY(-24px)'},{transform:'rotate(11deg) translateY(0)'},{transform:'rotate(-11deg) translateY(-24px)'},{transform:'rotate(11deg) translateY(0)'},{transform:'rotate(0) translateY(0)'}],
   joinha:[{transform:'translateY(0) scale(1,1)'},{transform:'translateY(6px) scale(1.05,.92)'},{transform:'translateY(-38px) rotate(-3deg) scale(.99,1.02)'},{transform:'translateY(0) scale(1.04,.94)'},{transform:'translateY(0) scale(1,1)'}],
   /* pensar: inclina, pausa pensando, endireita */
   pensar:[{transform:'rotate(0) translateY(0)',offset:0},{transform:'rotate(-3.5deg) translateY(3px)',offset:.2},
@@ -99,14 +150,14 @@ var MOVES={
   acordar:[{transform:'rotate(-3deg) translateY(2px) scale(1,1)'},{transform:'rotate(2deg) translateY(-8px) scale(.98,1.04)'},
            {transform:'rotate(-2deg) translateY(-4px)'},{transform:'rotate(0) translateY(0) scale(1,1)'}]
 };
-var DUR={acenar:1400,apontar:2600,comemorar:2200,joinha:1100,pensar:3200,dormir:900,acordar:900};
+var DUR={acenar:1900,apontar:2600,comemorar:2700,joinha:1250,pensar:3400,dormir:1900,acordar:1050}; /* = rig: pequeno e grande juntos */
 function move(p,token,done){
   cancelBody();if(reduced){if(done)done();return;}
   var pending=targets.length;
   if(!pending){if(done)done();return;}
   targets.forEach(function(t){
     if(!t.body.animate){if(--pending===0&&done)done();return;}
-    var a=t.body.animate(MOVES[p],{duration:DUR[p]||1200,easing:'cubic-bezier(.45,0,.55,1)',fill:p==='dormir'?'forwards':'none'});
+    var a=t.body.animate(smooth(MOVES[p]),{duration:DUR[p]||1200,easing:'linear',fill:p==='dormir'?'forwards':'none'});
     t.bodyAnim=a;
     a.onfinish=function(){
       if(t.bodyAnim===a)t.bodyAnim=null;
@@ -115,8 +166,10 @@ function move(p,token,done){
     };
   });
 }
-function react(p){
+function react(p,internal){
+  initRig();
   if(POSES.indexOf(p)<0)p='acenar';
+  if(p===state.pose&&state.mode==='react'){if(p!=='dormir'&&!internal)armSleep();return state;}
   var token=++state.token;state.pose=p;state.mode='react';
   clearTimeout(idleTimer); /* idle nunca briga com reação */
   crossfade(p,token);breathe();rigReact(p);
@@ -127,9 +180,10 @@ function react(p){
   });
   var st=document.querySelector('#chat-status');
   if(st)st.textContent=p==='dormir'?'dormindo… clica pra acordar':'online agora';
-  if(p!=='dormir')armSleep();else clearTimeout(sleepTimer);
+  if(p!=='dormir'){if(!internal)armSleep();}else clearTimeout(sleepTimer);
   return state;
 }
+var IDLE_GESTURES=['acenar','apontar','pensar','joinha','comemorar'];
 var IDLES=[
   [{transform:'rotate(0)'},{transform:'rotate(-2.4deg) translateX(-4px)'},{transform:'rotate(0)'}],
   [{transform:'rotate(0)'},{transform:'rotate(2.4deg) translateX(4px)'},{transform:'rotate(0)'}],
@@ -144,23 +198,28 @@ function scheduleIdle(){
     /* só em repouso de verdade: sem reação em andamento, sem dormir */
     if(state.mode==='idle'&&state.pose!=='dormir'&&chat&&!chat.hidden){
       var token=state.token;
+      /* idle vivo de verdade: alterna micro movimento e gesto completo
+         (acenar/apontar/pensar/joinha), sem adiar o sono pra sempre */
+      idleCount++;
+      if(idleCount%2===0){react(IDLE_GESTURES[idleGesture++%IDLE_GESTURES.length],true);return;}
       var frames=IDLES[Math.floor(Math.random()*IDLES.length)];
       rigIdleMove();
       targets.forEach(function(t){
         if(!t.body.animate)return;
         if(t.bodyAnim){try{t.bodyAnim.cancel();}catch(e){}t.bodyAnim=null;}
-        var a=t.body.animate(frames,{duration:1500,easing:'ease-in-out'});
+        var a=t.body.animate(smooth(frames),{duration:2100,easing:'linear'});
         t.bodyAnim=a;
         a.onfinish=function(){if(t.bodyAnim===a)t.bodyAnim=null;};
       });
       /* próximo idle só depois deste terminar, se nada interromper */
-      idleTimer=setTimeout(function(){if(token===state.token&&state.mode==='idle')scheduleIdle();},1600);
+      idleTimer=setTimeout(function(){if(token===state.token&&state.mode==='idle')scheduleIdle();},1900);
     }else scheduleIdle();
-  },3800+Math.random()*5200);
+  },2400+Math.random()*2600);
 }
-function armSleep(){clearTimeout(sleepTimer);sleepTimer=setTimeout(function(){react('dormir');},45000);}
+function armSleep(){clearTimeout(sleepTimer);sleepTimer=setTimeout(function(){react('dormir');},75000);}
 /* Despertar suave: espreguiça (pose dormir ainda), depois acena. */
 function wake(){
+  initRig();
   if(state.pose!=='dormir'){armSleep();return;}
   var token=++state.token;state.mode='react';clearTimeout(idleTimer);
   rigWake();
@@ -208,10 +267,11 @@ function J(name,frames,dur,delay,easing,fill){
   if(from&&from!=='none'){
     f=[{transform:from,offset:0}].concat(frames.map(function(fr,i){
       var o=(fr.offset!=null)?fr.offset:(frames.length>1?i/(frames.length-1):1);
-      return {transform:fr.transform,offset:0.1+0.9*o};}));
+      return {transform:fr.transform,offset:0.2+0.8*o};}));
+    dur=Math.round(dur*1.12); /* blend da pose atual sem pressa */
   }
-  var a=rigWrap[name].animate(f,{duration:dur,delay:delay||0,
-    easing:easing||'cubic-bezier(.34,1.25,.5,1)',fill:fill||'backwards'});
+  var a=rigWrap[name].animate(smooth(f),{duration:dur,delay:delay||0,
+    easing:'linear',fill:fill||'backwards'});
   /* terminou, sai da pilha: nenhuma animação velha sobrevive ao gesto
      (fill forwards do dormir é estado, fica até acordar/reagir) */
   if(fill!=='forwards')a.onfinish=function(){try{a.cancel();}catch(e){}};
@@ -222,9 +282,10 @@ function bigAnim(frames,dur,delay,easing){
   if(from&&from!=='none'){
     f=[{transform:from,offset:0}].concat(frames.map(function(fr,i){
       var o=(fr.offset!=null)?fr.offset:(frames.length>1?i/(frames.length-1):1);
-      return {transform:fr.transform,offset:0.1+0.9*o};}));
+      return {transform:fr.transform,offset:0.2+0.8*o};}));
+    dur=Math.round(dur*1.12);
   }
-  var a=big.animate(f,{duration:dur,delay:delay||0,easing:easing||'cubic-bezier(.34,1.25,.5,1)',fill:'backwards'});
+  var a=big.animate(smooth(f),{duration:dur,delay:delay||0,easing:'linear',fill:'backwards'});
   a.onfinish=function(){try{a.cancel();}catch(e){}};
 }
 /* Respiração na IMAGEM de tronco/pescoço/cabeça (atrasos em cascata):
@@ -232,14 +293,14 @@ function bigAnim(frames,dur,delay,easing){
    Não reinicia se o ritmo não mudou: continuidade entre reações. */
 function rigBreathe(){
   if(reduced||!rigReady)return;
-  var dur=state.pose==='dormir'?5200:3200;
+  var dur=state.pose==='dormir'?5600:3600;
   if(dur===breathDur&&rigBreath.length)return;
   breathDur=dur;
   rigBreath.forEach(function(a){try{a.cancel();}catch(e){}});rigBreath=[];
   var amp=state.pose==='dormir'?1.01:1.018;
-  if(rigEl.tronco)rigBreath.push(rigEl.tronco.animate([{transform:'scaleY(1)'},{transform:'scaleY('+amp+') translateY(-1px)'},{transform:'scaleY(1)'}],{duration:dur,iterations:Infinity,easing:'ease-in-out'}));
-  if(rigEl.pescoco)rigBreath.push(rigEl.pescoco.animate([{transform:'rotate(0)'},{transform:'rotate(.6deg)'},{transform:'rotate(0)'}],{duration:dur,delay:90,iterations:Infinity,easing:'ease-in-out'}));
-  if(rigEl.cabeca)rigBreath.push(rigEl.cabeca.animate([{transform:'rotate(0) translateY(0)'},{transform:'rotate(1.1deg) translateY(-2px)'},{transform:'rotate(0) translateY(0)'}],{duration:dur,delay:190,iterations:Infinity,easing:'ease-in-out'}));
+  if(rigEl.tronco)rigBreath.push(rigEl.tronco.animate(smooth([{transform:'scaleY(1)'},{transform:'scaleY('+amp+') translateY(-1px)'},{transform:'scaleY(1)'}]),{duration:dur,iterations:Infinity,easing:'linear'}));
+  if(rigEl.pescoco)rigBreath.push(rigEl.pescoco.animate(smooth([{transform:'rotate(0)'},{transform:'rotate(.6deg)'},{transform:'rotate(0)'}]),{duration:dur,delay:90,iterations:Infinity,easing:'linear'}));
+  if(rigEl.cabeca)rigBreath.push(rigEl.cabeca.animate(smooth([{transform:'rotate(0) translateY(0)'},{transform:'rotate(1.1deg) translateY(-2px)'},{transform:'rotate(0) translateY(0)'}]),{duration:dur,delay:190,iterations:Infinity,easing:'linear'}));
 }
 /* Espreguiçar do grande ao acordar: corpo alonga, braços abrem assimétricos,
    cabeça sai da inclinação com atraso e overshoot, joelhos destravam. */
@@ -265,7 +326,7 @@ function initRig(){
   var big=document.querySelector('#dom-big');if(!big)return;
   var load=function(pt){return new Promise(function(res,rej){var i=new Image();
     i.onload=function(){(i.decode?i.decode():Promise.resolve()).then(function(){res(i);},function(){res(i);});};
-    i.onerror=rej;i.src='/assets/img/partes/'+pt[0]+'.png';});};
+    i.onerror=rej;i.decoding='async';i.src='/assets/img/partes/'+pt[0]+'.png';});};
   Promise.all(PARTS.map(load)).then(function(imgs){
     /* só substitui a imagem original depois que TODAS as peças carregaram */
     big.innerHTML='';big.classList.add('dom-rig');
@@ -326,7 +387,8 @@ function rigIdleMove(){if(!rigReady||reduced)return;rigSnapshot();rigClear();
 }
 function rigReact(name){if(!rigReady)return;rigSnapshot();rigClear();rigBreathe();
   /* variação leve a cada execução: amplitude e ritmo nunca idênticos */
-  var V=0.9+Math.random()*0.2,T=0.92+Math.random()*0.16;
+  /* amplitude ampliada: a 155px o gesto sutil sumia e parecia só pular */
+  var V=(name==='dormir'?0.95:1.32)+Math.random()*0.12,T=1.02+Math.random()*0.1; /* limpo e visível, ritmo calmo */
   var d=function(ms){return Math.round(ms*T);};
   if(name==='acenar'){
     /* ombro prepara (antecipação), cotovelo acompanha, pulso oscila com
