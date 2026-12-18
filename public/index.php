@@ -3,71 +3,165 @@ if(PHP_SAPI==='cli-server'){ $f=__DIR__.parse_url($_SERVER['REQUEST_URI'],PHP_UR
 spl_autoload_register(fn($c)=>file_exists($f=dirname(__DIR__).'/src/'.str_replace(['Dominus\\','\\'],['','/'],$c).'.php')?require $f:null);
 use Dominus\Models\Db; use Dominus\Services\Flow; use Dominus\Services\Extras;
 $cfg=require dirname(__DIR__).'/config.php'; date_default_timezone_set($cfg['timezone']);
+/* F2: headers de segurança (CSP libera inline porque o host dá 403 em .js externo) */
+header('X-Content-Type-Options: nosniff');
+header('X-Frame-Options: SAMEORIGIN');
+header('Referrer-Policy: strict-origin-when-cross-origin');
+header('Permissions-Policy: camera=(), microphone=(), geolocation=()');
+header("Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'");
+/* F2: CSRF sem barreira — token nasce na sessão e vai automático nas chamadas
+   da própria página; professor não digita senha nem código. */
+if(session_status()!==PHP_SESSION_ACTIVE){
+ $sp=session_save_path(); if(!$sp||!is_dir($sp)||!is_writable($sp)) session_save_path(sys_get_temp_dir());
+ session_start(['cookie_httponly'=>true,'cookie_samesite'=>'Lax']); }
+if(empty($_SESSION['csrf'])) $_SESSION['csrf']=bin2hex(random_bytes(32));
+$GLOBALS['csrf']=$_SESSION['csrf'];
 require dirname(__DIR__).'/views/layout.php';
 $p=Db::pdo(); $uri=parse_url($_SERVER['REQUEST_URI'],PHP_URL_PATH)??'/';
-$json=function($d){header('Content-Type: application/json; charset=utf-8');echo json_encode($d,JSON_UNESCAPED_UNICODE);};
-$body=json_decode(file_get_contents('php://input'),true)?:[];
+$method=$_SERVER['REQUEST_METHOD']??'GET';
+$json=function($d,$code=200){http_response_code($code);header('Content-Type: application/json; charset=utf-8');echo json_encode($d,JSON_UNESCAPED_UNICODE);};
+$raw=file_get_contents('php://input');
+if(strlen($raw)>4000000){ $json(['ok'=>false,'error'=>'Pedido grande demais.'],413); exit; }
+$body=json_decode($raw,true)?:[];
 $money=fn($v)=>'R$ '.number_format((float)$v,2,',','.');
-if($uri==='/api/flow'){ $f=new Flow(); $json($f->handle($body['state']??[],trim($body['input']??''),$body['choice']??'')); exit; }
-if($uri==='/api/teia'){ $json(['nodes'=>$p->query('SELECT * FROM flow_nodes')->fetchAll(),
+$e=fn($v)=>htmlspecialchars((string)$v,ENT_QUOTES,'UTF-8');
+$csrfOk=hash_equals($_SESSION['csrf'],$_SERVER['HTTP_X_CSRF_TOKEN']??'');
+$sameOrigin=true;
+if(!empty($_SERVER['HTTP_ORIGIN'])){ $sameOrigin=parse_url($_SERVER['HTTP_ORIGIN'],PHP_URL_HOST)===($_SERVER['HTTP_HOST']??''); }
+if(str_starts_with($uri,'/api/')&&$method==='POST'&&(!$csrfOk||!$sameOrigin)){
+ $json(['ok'=>false,'error'=>'Sessão expirada. Recarrega a página e tenta de novo.'],403); exit; }
+$timesAll=['09:00','10:00','11:00','13:00','14:00','15:00','16:00','17:00','18:00','19:00'];
+$validDate=function($date){ if(!is_string($date))return false;
+ $d=DateTime::createFromFormat('Y-m-d',$date);
+ return $d&&$d->format('Y-m-d')===$date&&$date>=date('Y-m-d')&&$date<=date('Y-m-d',strtotime('+60 days')); };
+
+if($uri==='/api/flow'){ if($method!=='POST'){$json(['ok'=>false],405);exit;}
+ $state=is_array($body['state']??null)?$body['state']:[];
+ $json((new Flow())->handle($state,mb_substr(trim((string)($body['input']??'')),0,500),
+  mb_substr((string)($body['choice']??''),0,80))); exit; }
+if($uri==='/api/teia'){ $json(['nodes'=>$p->query('SELECT slug,type,title,message,options,x,y,passes,clicks FROM flow_nodes')->fetchAll(),
  'versions'=>$p->query('SELECT id,label,created_at FROM flow_versions ORDER BY id DESC LIMIT 20')->fetchAll()]); exit; }
-if($uri==='/api/teia/save'){ $nodes=$p->query('SELECT * FROM flow_nodes')->fetchAll();
- $p->prepare('INSERT INTO flow_versions(label,snapshot,created_at) VALUES(?,?,?)')->execute(['Antes de editar '.$body['slug'],json_encode($nodes,JSON_UNESCAPED_UNICODE),date('c')]);
- $p->prepare('UPDATE flow_nodes SET message=? WHERE slug=?')->execute([$body['message']??'',$body['slug']??'']); $json(['ok'=>true]); exit; }
-if($uri==='/api/teia/pos'){ $p->prepare('UPDATE flow_nodes SET x=?,y=? WHERE slug=?')->execute([$body['x'],$body['y'],$body['slug']]); $json(['ok'=>true]); exit; }
-if($uri==='/api/teia/restore'){ $s=$p->prepare('SELECT snapshot FROM flow_versions WHERE id=?');$s->execute([(int)$body['id']]);
- $snap=json_decode((string)$s->fetchColumn(),true)?:[];
- foreach($snap as $n)$p->prepare('UPDATE flow_nodes SET message=?,options=?,x=?,y=? WHERE slug=?')->execute([$n['message'],$n['options'],$n['x'],$n['y'],$n['slug']]);
+if($uri==='/api/teia/save'){ $slug=(string)($body['slug']??''); $msg=trim((string)($body['message']??''));
+ $exists=$p->prepare('SELECT COUNT(*) FROM flow_nodes WHERE slug=?');$exists->execute([$slug]);
+ if($method!=='POST'||!(int)$exists->fetchColumn()||$msg===''||mb_strlen($msg)>1000){
+  $json(['ok'=>false,'error'=>'Bloco ou mensagem inválida (não salva vazio).'],422);exit;}
+ $nodes=$p->query('SELECT * FROM flow_nodes')->fetchAll();
+ $p->prepare('INSERT INTO flow_versions(label,snapshot,created_at) VALUES(?,?,?)')->execute(['Antes de editar '.$slug,json_encode($nodes,JSON_UNESCAPED_UNICODE),date('c')]);
+ $p->prepare('UPDATE flow_nodes SET message=? WHERE slug=?')->execute([$msg,$slug]); $json(['ok'=>true]); exit; }
+if($uri==='/api/teia/pos'){ $slug=(string)($body['slug']??'');
+ if($method!=='POST'||!is_numeric($body['x']??null)||!is_numeric($body['y']??null)){$json(['ok'=>false],422);exit;}
+ $p->prepare('UPDATE flow_nodes SET x=?,y=? WHERE slug=?')
+  ->execute([max(-200,min(3000,(float)$body['x'])),max(-200,min(2000,(float)$body['y'])),$slug]);
  $json(['ok'=>true]); exit; }
-if($uri==='/api/checkout'){ $items=$body['items']??[];$total=0;$lines=[];
- foreach($items as $it){$s=$p->prepare('SELECT * FROM products WHERE id=?');$s->execute([(int)$it['id']]);$pr=$s->fetch();
-  if(!$pr||$pr['stock']<(int)$it['qty']){$json(['ok'=>false,'error'=>'Estoque insuficiente: '.($pr['name']??'')]);exit;}
-  $total+=$pr['price']*$it['qty'];$lines[]=['id'=>$pr['id'],'name'=>$pr['name'],'qty'=>(int)$it['qty'],'price'=>$pr['price']];}
- foreach($lines as $l)$p->prepare('UPDATE products SET stock=stock-? WHERE id=?')->execute([$l['qty'],$l['id']]);
- $code='PED-'.random_int(1000,9999);
- $p->prepare('INSERT INTO orders(code,client_name,phone,items,total,created_at) VALUES(?,?,?,?,?,?)')
-  ->execute([$code,$body['name']??'Cliente',$body['phone']??'',json_encode($lines,JSON_UNESCAPED_UNICODE),$total,date('c')]);
+if($uri==='/api/teia/restore'){ $s=$p->prepare('SELECT snapshot FROM flow_versions WHERE id=?');$s->execute([(int)($body['id']??0)]);
+ $snap=json_decode((string)$s->fetchColumn(),true);
+ if($method!=='POST'||!is_array($snap)||!$snap){$json(['ok'=>false,'error'=>'Versão não encontrada.'],422);exit;}
+ foreach($snap as $n) if(!empty($n['slug'])&&isset($n['message'])&&$n['message']!=='')
+  $p->prepare('UPDATE flow_nodes SET message=?,options=?,x=?,y=? WHERE slug=?')
+   ->execute([$n['message'],$n['options']??'[]',$n['x']??0,$n['y']??0,$n['slug']]);
+ $json(['ok'=>true]); exit; }
+if($uri==='/api/checkout'){ if($method!=='POST'){$json(['ok'=>false],405);exit;}
+ $items=is_array($body['items']??null)?$body['items']:[];
+ if(!$items||count($items)>20){$json(['ok'=>false,'error'=>'Carrinho vazio ou grande demais.'],422);exit;}
+ $want=[]; foreach($items as $it){ $id=(int)($it['id']??0); $qty=$it['qty']??null;
+  if($id<=0||!is_numeric($qty)||(int)$qty!=$qty||(int)$qty<1||(int)$qty>10){
+   $json(['ok'=>false,'error'=>'Quantidade inválida (1 a 10 por produto).'],422);exit;}
+  $want[$id]=($want[$id]??0)+(int)$qty; if($want[$id]>10){$json(['ok'=>false,'error'=>'Máximo 10 por produto.'],422);exit;} }
+ $name=mb_substr(trim((string)($body['name']??'Cliente')),0,60)?:'Cliente';
+ $phone=preg_replace('/\D/','',(string)($body['phone']??''));
+ $total=0;$lines=[];$code=Extras::uniqueCode($p,'PED-','orders');
+ $p->exec('BEGIN IMMEDIATE');
+ try{
+  foreach($want as $id=>$qty){ $q=$p->prepare('SELECT * FROM products WHERE id=?');$q->execute([$id]);$pr=$q->fetch();
+   if(!$pr){$p->exec('ROLLBACK');$json(['ok'=>false,'error'=>'Produto não encontrado.'],422);exit;}
+   $u=$p->prepare('UPDATE products SET stock=stock-? WHERE id=? AND stock>=?');$u->execute([$qty,$id,$qty]);
+   if($u->rowCount()===0){$p->exec('ROLLBACK');$json(['ok'=>false,'error'=>'Estoque insuficiente: '.$pr['name']],422);exit;}
+   $total+=(float)$pr['price']*$qty;
+   $lines[]=['id'=>(int)$pr['id'],'name'=>$pr['name'],'qty'=>$qty,'price'=>(float)$pr['price']]; }
+  $p->prepare('INSERT INTO orders(code,client_name,phone,items,total,created_at) VALUES(?,?,?,?,?,?)')
+   ->execute([$code,$name,$phone,json_encode($lines,JSON_UNESCAPED_UNICODE),$total,date('c')]);
+  $p->exec('COMMIT');
+ }catch(Throwable $ex){ $p->exec('ROLLBACK'); $json(['ok'=>false,'error'=>'Não deu pra fechar agora. Tenta de novo.'],500); exit; }
  $json(['ok'=>true,'code'=>$code,'total'=>$total]); exit; }
 
 if($uri==='/api/fila'){
- if(($_SERVER['REQUEST_METHOD']??'GET')==='POST'){
-  $name=trim($body['name']??''); if($name===''){$json(['ok'=>false,'error'=>'Diz teu nome pra entrar na fila.']);exit;}
+ if($method==='POST'){
+  $name=mb_substr(trim((string)($body['name']??'')),0,60);
+  $phone=preg_replace('/\D/','',(string)($body['phone']??''));
+  $barberId=(int)($body['barber_id']??1); $service=mb_substr(trim((string)($body['service']??'Corte')),0,60);
+  $bq=$p->prepare('SELECT COUNT(*) FROM barbers WHERE id=?');$bq->execute([$barberId]);
+  $sq=$p->prepare('SELECT COUNT(*) FROM services WHERE name=?');$sq->execute([$service]);
+  $cq=$p->prepare('SELECT COUNT(*) FROM cuts WHERE name=?');$cq->execute([$service]);
+  if(mb_strlen($name)<2){$json(['ok'=>false,'error'=>'Diz teu nome pra entrar na fila.'],422);exit;}
+  if($phone!==''&&(strlen($phone)<8||strlen($phone)>15)){$json(['ok'=>false,'error'=>'WhatsApp inválido.'],422);exit;}
+  if(!(int)$bq->fetchColumn()||(!(int)$sq->fetchColumn()&&!(int)$cq->fetchColumn())){
+   $json(['ok'=>false,'error'=>'Barbeiro ou serviço inválido.'],422);exit;}
   $p->prepare('INSERT INTO queue_entries(name,phone,barber_id,service,status,created_at) VALUES(?,?,?,?,?,?)')
-   ->execute([$name,preg_replace('/\D/','',$body['phone']??''),(int)($body['barber_id']??1),$body['service']??'Corte','aguardando',date('c')]);
+   ->execute([$name,$phone,$barberId,$service,'aguardando',date('c')]);
   $id=(int)$p->lastInsertId(); $q=Extras::queue($p); $me=null; foreach($q as $r) if((int)$r['id']===$id)$me=$r;
   $json(['ok'=>true,'me'=>$me,'queue'=>$q]); exit; }
  $json(['queue'=>Extras::queue($p)]); exit; }
-if($uri==='/api/fila/avancar'){ $cur=$p->query("SELECT id FROM queue_entries WHERE status='na-cadeira' ORDER BY id LIMIT 1")->fetchColumn();
+if($uri==='/api/fila/avancar'){ if($method!=='POST'){$json(['ok'=>false],405);exit;}
+ $cur=$p->query("SELECT id FROM queue_entries WHERE status='na-cadeira' ORDER BY id LIMIT 1")->fetchColumn();
  if($cur)$p->prepare("UPDATE queue_entries SET status='atendido' WHERE id=?")->execute([$cur]);
  $next=$p->query("SELECT id FROM queue_entries WHERE status='aguardando' ORDER BY id LIMIT 1")->fetchColumn();
  if($next)$p->prepare("UPDATE queue_entries SET status='na-cadeira' WHERE id=?")->execute([$next]);
  $json(['ok'=>true,'queue'=>Extras::queue($p)]); exit; }
-if($uri==='/api/painel/mover'){ $id=(int)($body['id']??0);$time=$body['time']??'';
+if($uri==='/api/painel/mover'){ if($method!=='POST'){$json(['ok'=>false],405);exit;}
+ $id=(int)($body['id']??0);$time=(string)($body['time']??'');
+ if(!in_array($time,$timesAll,true)){$json(['ok'=>false,'error'=>'Horário inválido'],422);exit;}
  $a=$p->prepare('SELECT * FROM appointments WHERE id=?');$a->execute([$id]);$a=$a->fetch();
- if(!$a){$json(['ok'=>false,'error'=>'Agendamento não encontrado']);exit;}
+ if(!$a){$json(['ok'=>false,'error'=>'Agendamento não encontrado'],404);exit;}
+ if($a['date']<date('Y-m-d')||(int)date('w',strtotime($a['date']))===0){
+  $json(['ok'=>false,'error'=>'Data passada ou domingo: não remarca.'],422);exit;}
  $clash=$p->prepare("SELECT COUNT(*) FROM appointments WHERE barber_id=? AND date=? AND time=? AND status='confirmado' AND id<>?");
  $clash->execute([$a['barber_id'],$a['date'],$time,$id]);
  $block=$p->prepare('SELECT COUNT(*) FROM barber_blocks WHERE barber_id=? AND date=? AND time=?');
  $block->execute([$a['barber_id'],$a['date'],$time]);
- if((int)$clash->fetchColumn()>0||(int)$block->fetchColumn()>0){$json(['ok'=>false,'error'=>'Horário ocupado ou bloqueado']);exit;}
+ if((int)$clash->fetchColumn()>0||(int)$block->fetchColumn()>0){$json(['ok'=>false,'error'=>'Horário ocupado ou bloqueado'],422);exit;}
  $p->prepare('UPDATE appointments SET time=? WHERE id=?')->execute([$time,$id]);
  $json(['ok'=>true]); exit; }
-if($uri==='/api/painel/folga'){ $p->prepare('INSERT INTO barber_blocks(barber_id,date,time,reason,created_at) VALUES(?,?,?,?,?)')
- ->execute([(int)$body['barber_id'],$body['date'],$body['time'],$body['reason']??'Folga',date('c')]);
+if($uri==='/api/painel/folga'){ if($method!=='POST'){$json(['ok'=>false],405);exit;}
+ $barberId=(int)($body['barber_id']??0);$date=(string)($body['date']??'');$time=(string)($body['time']??'');
+ $bq=$p->prepare('SELECT COUNT(*) FROM barbers WHERE id=?');$bq->execute([$barberId]);
+ if(!(int)$bq->fetchColumn()||!$validDate($date)||(int)date('w',strtotime($date))===0||!in_array($time,$timesAll,true)){
+  $json(['ok'=>false,'error'=>'Folga inválida (confere barbeiro, data e horário).'],422);exit;}
+ $dup=$p->prepare('SELECT COUNT(*) FROM barber_blocks WHERE barber_id=? AND date=? AND time=?');
+ $dup->execute([$barberId,$date,$time]);
+ if(!(int)$dup->fetchColumn())
+  $p->prepare('INSERT INTO barber_blocks(barber_id,date,time,reason,created_at) VALUES(?,?,?,?,?)')
+   ->execute([$barberId,$date,$time,mb_substr(trim((string)($body['reason']??'Folga')),0,80)?:'Folga',date('c')]);
  $json(['ok'=>true]); exit; }
-if($uri==='/api/avaliar'){ $stars=max(1,min(5,(int)($body['stars']??5)));$photo=null;
- if(!empty($body['photo'])&&str_starts_with($body['photo'],'data:image/')){
-  $dir=dirname(__DIR__).'/storage/uploads';@mkdir($dir,0777,true);
-  $bin=base64_decode(substr($body['photo'],strpos($body['photo'],',')+1));
-  if($bin&&strlen($bin)<3000000){$fn='aval-'.time().'-'.random_int(100,999).'.jpg';
-   file_put_contents($dir.'/'.$fn,$bin);$photo='/uploads/'.$fn;} }
+if($uri==='/api/avaliar'){ if($method!=='POST'){$json(['ok'=>false],405);exit;}
+ $stars=max(1,min(5,(int)($body['stars']??5)));$photo=null;
+ $name=mb_substr(trim((string)($body['name']??'Cliente')),0,60)?:'Cliente';
+ $comment=mb_substr(trim((string)($body['comment']??'')),0,500);
+ $cutName=mb_substr(trim((string)($body['cut_name']??'')),0,60);
+ if($cutName!==''){ $cq=$p->prepare('SELECT COUNT(*) FROM cuts WHERE name=?');$cq->execute([$cutName]);
+  if(!(int)$cq->fetchColumn()) $cutName=''; }
+ if(!empty($body['photo'])){
+  if(!is_string($body['photo'])||!preg_match('#^data:image/(jpeg|png|webp);base64,#',$body['photo'],$m)){
+   $json(['ok'=>false,'error'=>'Foto inválida: manda JPG, PNG ou WebP.'],422);exit;}
+  $bin=base64_decode(substr($body['photo'],strpos($body['photo'],',')+1),true);
+  $info=$bin?@getimagesizefromstring($bin):false;
+  $mimeOk=['image/jpeg'=>'jpg','image/png'=>'png','image/webp'=>'webp'];
+  if(!$bin||strlen($bin)>2000000||!$info||!isset($mimeOk[$info['mime']])
+     ||$info['mime']!=='image/'.$m[1]||$info[0]>4000||$info[1]>4000){
+   $json(['ok'=>false,'error'=>'Foto inválida ou grande demais (máx. 2 MB).'],422);exit;}
+  $dir=dirname(__DIR__).'/storage/uploads';@mkdir($dir,0775,true);
+  $fn='aval-'.date('YmdHis').'-'.bin2hex(random_bytes(6)).'.'.$mimeOk[$info['mime']];
+  file_put_contents($dir.'/'.$fn,$bin);$photo='/uploads/'.$fn; }
  $p->prepare('INSERT INTO ratings(name,stars,comment,created_at,photo,cut_name) VALUES(?,?,?,?,?,?)')
-  ->execute([trim($body['name']??'Cliente')?:'Cliente',$stars,trim($body['comment']??''),date('c'),$photo,$body['cut_name']??'']);
+  ->execute([$name,$stars,$comment,date('c'),$photo,$cutName]);
  if($stars<=2)$p->prepare('INSERT INTO alerts(type,message,created_at) VALUES(?,?,?)')
-  ->execute(['avaliacao_baixa',($body['name']??'Cliente').' avaliou com '.$stars.' estrela(s)',date('c')]);
+  ->execute(['avaliacao_baixa',$name.' avaliou com '.$stars.' estrela(s)',date('c')]);
  $json(['ok'=>true,'photo'=>$photo]); exit; }
-if(str_starts_with($uri,'/uploads/')){ $f=dirname(__DIR__).'/storage/uploads/'.basename($uri);
- if(is_file($f)){header('Content-Type: image/jpeg');readfile($f);exit;} http_response_code(404);exit; }
+if(str_starts_with($uri,'/uploads/')){ $fn=basename($uri);
+ if(!preg_match('/^aval-[A-Za-z0-9-]+\.(jpg|png|webp)$/',$fn)){http_response_code(404);exit;}
+ $f=dirname(__DIR__).'/storage/uploads/'.$fn;
+ if(is_file($f)){ $mime=['jpg'=>'image/jpeg','png'=>'image/png','webp'=>'image/webp'][pathinfo($fn,PATHINFO_EXTENSION)];
+  header('Content-Type: '.$mime);header('X-Content-Type-Options: nosniff');readfile($f);exit;}
+ http_response_code(404);exit; }
 if($uri==='/avaliacoes'){ head('Avaliações com foto'); ?>
 <section class="blk"><h2>Avaliações <em>com foto</em> ⭐</h2>
 <form class="card" id="rate-form"><h3>Conta como foi teu corte</h3>
@@ -75,14 +169,14 @@ if($uri==='/avaliacoes'){ head('Avaliações com foto'); ?>
 <select name="stars" aria-label="Nota"><option value="5">⭐⭐⭐⭐⭐</option><option value="4">⭐⭐⭐⭐</option>
 <option value="3">⭐⭐⭐</option><option value="2">⭐⭐</option><option value="1">⭐</option></select>
 <select name="cut_name" aria-label="Corte"><?php $cutsAll=$p->query('SELECT name FROM cuts ORDER BY popularity DESC')->fetchAll();
-foreach($cutsAll as $c):?><option><?=$c['name']?></option><?php endforeach;?></select></p>
+foreach($cutsAll as $c):?><option><?=$e($c['name'])?></option><?php endforeach;?></select></p>
 <p><input name="comment" placeholder="O que tu mais curtiu?" aria-label="Comentário" style="width:100%"></p>
 <p><label>📸 Foto do corte <input type="file" id="rate-photo" accept="image/*"></label></p>
 <button class="btn gold" type="submit">Publicar avaliação</button><p id="rate-msg" role="status"></p></form>
 <div class="gallery-grid" id="gallery"><?php $gal=$p->query("SELECT * FROM ratings WHERE photo IS NOT NULL ORDER BY id DESC LIMIT 12")->fetchAll();
-foreach($gal as $g):?><figure class="gallery-card"><img src="<?=$g['photo']?>" alt="Foto do corte <?=$g['cut_name']?>" loading="lazy">
+foreach($gal as $g):?><figure class="gallery-card"><img src="<?=$e($g['photo'])?>" alt="Foto do corte <?=$e($g['cut_name'])?>" loading="lazy">
 <figcaption><strong><?=htmlspecialchars($g['name'])?></strong> <?=str_repeat('⭐',(int)$g['stars'])?><br>
-<?=htmlspecialchars($g['comment'])?><br><small><?=$g['cut_name']?></small></figcaption></figure><?php endforeach;?></div></section>
+<?=htmlspecialchars($g['comment'])?><br><small><?=$e($g['cut_name'])?></small></figcaption></figure><?php endforeach;?></div></section>
 <script>
 let photoData='';
 document.querySelector('#rate-photo').addEventListener('change',e=>{const f=e.target.files[0];if(!f)return;
@@ -103,7 +197,7 @@ if($uri==='/simulador'){ head('Simulador de estilo'); ?>
 <div class="sim-grid"><div class="card">
 <p><label>📸 Tua foto <input type="file" id="sim-photo" accept="image/*"></label></p>
 <p><label>Corte <select id="sim-cut"><?php $cutsAll=$p->query('SELECT * FROM cuts ORDER BY popularity DESC')->fetchAll();
-foreach($cutsAll as $c):?><option value="<?=$c['name']?>" data-img="/assets/img/cortes/<?=$c['img']?>"><?=$c['name']?></option><?php endforeach;?></select></label></p>
+foreach($cutsAll as $c):?><option value="<?=$e($c['name'])?>" data-img="/assets/img/cortes/<?=$e($c['img'])?>"><?=$e($c['name'])?></option><?php endforeach;?></select></label></p>
 <p><button class="btn gold" id="sim-download" type="button">⬇️ Baixar imagem</button>
 <button class="btn ghost" id="sim-share" type="button">📤 Compartilhar</button></p>
 <p id="sim-msg" role="status"></p></div>
@@ -145,22 +239,23 @@ if($uri==='/tv'){ head('Modo TV'); $q=Extras::queue($p); $next=$q[1]??$q[0]??nul
 <h2 class="display giant">Fila da <em>casa</em></h2>
 <div class="tv-grid"><div class="card"><h3>💈 Na cadeira / próximo</h3>
 <p class="tv-next"><?=$next?htmlspecialchars($next['name']).' · '.htmlspecialchars($next['service']):'Cadeira livre, chega mais!'?></p>
-<div id="tv-queue"><?php foreach($q as $r):?><p class="queue-row"><b><?=$r['position']?>º</b>
+<div id="tv-queue"><?php foreach($q as $r):?><p class="queue-row"><b><?=$e($r['position'])?>º</b>
 <?=htmlspecialchars($r['name'])?> · <?=htmlspecialchars($r['service'])?>
 <span><?=$r['status']==='na-cadeira'?'na cadeira':'≈ '.$r['eta_min'].' min'?></span></p><?php endforeach;?></div></div>
 <div class="card tv-promo"><h3 id="tv-promo-title">👑 Clube Dominus</h3><p id="tv-promo-text">4 cortes por mês e prioridade total na agenda.</p></div></div>
 <p><button class="btn gold big" onclick="document.documentElement.requestFullscreen&&document.documentElement.requestFullscreen()">⛶ Tela cheia</button></p></section>
 <script>
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const promos=[['👑 Clube Dominus','4 cortes por mês e prioridade total na agenda.'],
 ['🔥 Fora de pico','Membro do Clube paga 15% menos de manhã e no começo da tarde.'],
 ['🛍️ Loja Dominus','Pomada matte, óleo de barba e kit ritual na vitrine.'],
-['🎁 Indique um amigo','Ele ganha desconto e você ganha crédito no Clube.']];let pi=0;
+['🎁 Indique um amigo','Ele ganha desconto e tu ganha crédito no Clube.']];let pi=0;
 setInterval(()=>{pi=(pi+1)%promos.length;
  document.querySelector('#tv-promo-title').textContent=promos[pi][0];
  document.querySelector('#tv-promo-text').textContent=promos[pi][1];},6000);
 setInterval(async()=>{const d=await(await fetch('/api/fila')).json();
  document.querySelector('#tv-queue').innerHTML=(d.queue||[]).map(r=>
- `<p class="queue-row"><b>${r.position}º</b> ${r.name} · ${r.service}
+ `<p class="queue-row"><b>${r.position}º</b> ${esc(r.name)} · ${esc(r.service)}
  <span>${r.status==='na-cadeira'?'na cadeira':'≈ '+r.eta_min+' min'}</span></p>`).join('');},15000);
 </script>
 <?php foot($cfg); exit; }
@@ -178,12 +273,12 @@ if($uri==='/'||$uri==='/fluxo'){ head('Início'); ?>
  <div class="hero-in">
   <p class="kicker"><span></span>Barbearia premium · Seg a Sáb 9h–20h<span></span></p>
   <h1>DOMINUS</h1>
-  <p class="hero-sub">Seu estilo, <strong>comandado por você</strong> — e atendido pelo Dom.</p>
+  <p class="hero-sub">Teu estilo, <strong>comandado por ti</strong> — e atendido pelo Dom.</p>
   <div class="cta"><button class="btn gold big" data-open-flow>💈 Agendar com o Dom</button>
   <a class="btn ghost big" href="/loja">Loja Dominus</a>
-  <a class="btn ghost big" href="https://wa.me/<?=$cfg['whatsapp']?>?text=Ol%C3%A1!%20Quero%20agendar%20na%20Dominus" target="_blank" rel="noopener">WhatsApp</a></div>
+  <a class="btn ghost big" href="https://wa.me/<?=$e($cfg['whatsapp'])?>?text=Ol%C3%A1!%20Quero%20agendar%20na%20Dominus" target="_blank" rel="noopener">WhatsApp</a></div>
  </div>
- <div class="hero-stats"><div><b>4,9★</b><span>avaliação média</span></div><div><b>3</b><span>barbeiros mestres</span></div><div><b>1 min</b><span>pra agendar no papo</span></div><div><b>Clube</b><span>4 cortes / mês</span></div></div>
+ <div class="hero-stats"><div><b>15</b><span>cortes no catálogo</span></div><div><b>3</b><span>barbeiros mestres</span></div><div><b>1 min</b><span>pra agendar no papo</span></div><div><b>Clube</b><span>4 cortes / mês</span></div></div>
 </section>
 <div class="marquee" aria-hidden="true"><div class="marquee-track"><?php for($i=0;$i<2;$i++):?><span>CORTE ✂ BARBA RITUAL ♛ NAVALHA ✂ PIGMENTAÇÃO ♛ CLUBE DOMINUS ✂ LOJA PRÓPRIA ♛ </span><?php endfor;?></div></div>
 
@@ -191,16 +286,16 @@ if($uri==='/'||$uri==='/fluxo'){ head('Início'); ?>
  <div class="wrap"><p class="eyebrow dark">Quadro da casa</p><h2 class="display dark">Serviços <em>&amp; preços</em></h2>
  <div class="price-board"><?php foreach($services as $n=>$s):?>
   <article class="price-row"><span class="pr-num"><?=str_pad($n+1,2,'0',STR_PAD_LEFT)?></span>
-   <div class="pr-main"><h3><?=htmlspecialchars($s['name'])?></h3><p><?=htmlspecialchars($s['descr'])?> · <?=$s['duration']?> min</p></div>
+   <div class="pr-main"><h3><?=htmlspecialchars($s['name'])?></h3><p><?=htmlspecialchars($s['descr'])?> · <?=$e($s['duration'])?> min</p></div>
    <span class="pr-dots" aria-hidden="true"></span><span class="pr-price"><?=$money($s['price'])?></span>
    <button class="btn dark-btn" data-open-flow>Agendar</button></article><?php endforeach;?></div></div></section>
 
 <section class="band cuts-band" id="cortes"><span class="ghost-num light" aria-hidden="true">✂</span>
  <div class="wrap"><p class="eyebrow">Catálogo da casa · 15 cortes</p><h2 class="display">Escolhe teu <em>corte</em></h2>
  <div class="cuts-strip"><?php $topCuts=$p->query('SELECT * FROM cuts ORDER BY popularity DESC LIMIT 4')->fetchAll(); foreach($topCuts as $n=>$c):?>
-  <article class="cut-card tilt-<?=$n%2?'r':'l'?>"><a href="/cortes/<?=$c['slug']?>"><img src="/assets/img/cortes/<?=$c['img']?>" alt="Corte <?=$c['name']?>" loading="lazy"></a>
-   <h3><?=$c['name']?></h3><p class="cut-meta"><?=$money($c['price'])?> · <?=$c['duration']?> min · manutenção <?=$c['maintenance']?></p>
-   <button class="btn gold" data-open-flow data-cut="<?=$c['slug']?>">Agendar esse corte</button></article><?php endforeach;?></div>
+  <article class="cut-card tilt-<?=$n%2?'r':'l'?>"><a href="/cortes/<?=$e($c['slug'])?>"><img src="/assets/img/cortes/<?=$e($c['img'])?>" alt="Corte <?=$e($c['name'])?>" loading="lazy"></a>
+   <h3><?=$e($c['name'])?></h3><p class="cut-meta"><?=$money($c['price'])?> · <?=$e($c['duration'])?> min · manutenção <?=$e($c['maintenance'])?></p>
+   <button class="btn gold" data-open-flow data-cut="<?=$e($c['slug'])?>">Agendar esse corte</button></article><?php endforeach;?></div>
  <p class="cuts-more"><a class="btn ghost big" href="/cortes">Ver os 15 cortes ✂️</a>
  <button class="btn ghost big" data-open-flow data-quiz="1">🤔 Não sei qual corte</button></p></div></section>
 
@@ -209,9 +304,9 @@ if($uri==='/'||$uri==='/fluxo'){ head('Início'); ?>
   <figure class="mosaic-main"><img src="/assets/img/barbeiro.webp" alt="Barbeiro da Dominus trabalhando"><figcaption>Na cadeira, sem pressa. No papo, sem espera.</figcaption></figure>
   <div class="mosaic-side"><p class="eyebrow">Quem comanda a navalha</p><h2 class="display">Barbeiros <em>mestres</em></h2>
   <?php foreach($barbers as $n=>$b):?><article class="barber-card tilt-<?=$n%2?'r':'l'?>"><span class="bc-num">0<?=$n+1?></span>
-   <div><h3><?=htmlspecialchars($b['name'])?></h3><p><?=htmlspecialchars($b['specialty'])?></p></div><span class="bc-rate">⭐ <?=$b['rating']?></span></article><?php endforeach;?>
-  <blockquote class="quote tilt-r">“O Dom agendou em 1 minuto e o corte ficou absurdo.”<cite>— Carlos M. ⭐⭐⭐⭐⭐</cite></blockquote>
-  <blockquote class="quote tilt-l">“Clube Dominus vale cada centavo, nunca fico sem horário.”<cite>— Rafael T. ⭐⭐⭐⭐⭐</cite></blockquote>
+   <div><h3><?=htmlspecialchars($b['name'])?></h3><p><?=htmlspecialchars($b['specialty'])?></p></div><span class="bc-rate">⭐ <?=$e($b['rating'])?></span></article><?php endforeach;?>
+  <blockquote class="quote tilt-r">“O Dom agendou em 1 minuto e o corte ficou absurdo.”<cite>— Carlos M. ⭐⭐⭐⭐⭐ <small>(depoimento demonstrativo)</small></cite></blockquote>
+  <blockquote class="quote tilt-l">“Clube Dominus vale cada centavo, nunca fico sem horário.”<cite>— Rafael T. ⭐⭐⭐⭐⭐ <small>(depoimento demonstrativo)</small></cite></blockquote>
   </div></div></section>
 
 <section class="band club-band" id="clube"><span class="ghost-num light" aria-hidden="true">03</span>
@@ -228,7 +323,7 @@ if($uri==='/'||$uri==='/fluxo'){ head('Início'); ?>
  <div class="wrap"><p class="eyebrow">Vitrine da casa</p><h2 class="display">Loja <em>Dominus</em></h2>
   <div class="shelf"><?php foreach(array_slice($products,0,3) as $n=>$pr):?>
    <article class="shelf-card tilt-<?=$n%2?'r':'l'?>"><?php if($n===0):?><span class="shelf-flag">★ Produto do mês</span><?php endif;?>
-    <span class="shelf-emoji" aria-hidden="true"><?=$pr['emoji']?></span><h3><?=htmlspecialchars($pr['name'])?></h3>
+    <span class="shelf-emoji" aria-hidden="true"><?=$e($pr['emoji'])?></span><h3><?=htmlspecialchars($pr['name'])?></h3>
     <p><?=htmlspecialchars($pr['descr'])?></p><p class="price"><?=$money($pr['price'])?></p>
     <a class="btn gold" href="/loja">Comprar</a></article><?php endforeach;?></div>
   <p class="visit">📍 Rua do Estilo, 100 — Centro · Seg a Sáb, 9h às 20h · Estacionamento no local</p></div></section>
@@ -237,28 +332,28 @@ if($uri==='/'||$uri==='/fluxo'){ head('Início'); ?>
  <div class="wrap"><p class="eyebrow">Sem senha · ao vivo</p><h2 class="display">Fila <em>ao vivo</em></h2>
  <p>Entra na fila daqui e acompanha tua posição e o tempo estimado. Quando faltar 1, a gente te avisa aqui.</p>
  <div class="queue-grid"><div class="card"><h3>⏳ Agora na casa</h3><div id="queue-live" role="status">Carregando fila…</div>
- <button class="btn ghost" id="queue-next" type="button">▶ Chamar próximo (dono)</button></div>
+</div>
  <form class="card" id="queue-form"><h3>Entrar na fila</h3>
  <p><input name="name" required placeholder="Teu nome" aria-label="Teu nome"></p>
  <p><input name="phone" placeholder="WhatsApp (só números)" aria-label="WhatsApp"></p>
- <p><select name="barber_id" aria-label="Barbeiro"><?php foreach($barbers as $b):?><option value="<?=$b['id']?>"><?=$b['name']?></option><?php endforeach;?></select>
- <select name="service" aria-label="Serviço"><?php foreach($services as $sv):?><option><?=$sv['name']?></option><?php endforeach;?></select></p>
+ <p><select name="barber_id" aria-label="Barbeiro"><?php foreach($barbers as $b):?><option value="<?=$e($b['id'])?>"><?=$e($b['name'])?></option><?php endforeach;?></select>
+ <select name="service" aria-label="Serviço"><?php foreach($services as $sv):?><option><?=$e($sv['name'])?></option><?php endforeach;?></select></p>
  <button class="btn gold" type="submit">Entrar na fila ✂️</button><p id="queue-msg" role="status"></p></form></div></div></section>
 <script>
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let myQueueId=localStorage.getItem('dominus-queue-id');
 async function loadQueue(){try{const d=await(await fetch('/api/fila')).json();const q=d.queue||[];
  document.querySelector('#queue-live').innerHTML=q.length?q.map(r=>{
   const mine=String(r.id)===String(myQueueId);
-  return `<p class="queue-row${mine?' mine':''}"><b>${r.position}º</b> ${r.name} · ${r.service} com ${r.barber||''}
-  <span>${r.status==='na-cadeira'?'💈 na cadeira':'≈ '+r.eta_min+' min'}</span>${mine&&r.alert?`<strong class="queue-alert">${r.alert}</strong>`:''}</p>`;}).join('')
+  return `<p class="queue-row${mine?' mine':''}"><b>${r.position}º</b> ${esc(r.name)} · ${esc(r.service)} com ${esc(r.barber||'')}
+  <span>${r.status==='na-cadeira'?'💈 na cadeira':'≈ '+r.eta_min+' min'}</span>${mine&&r.alert?`<strong class="queue-alert">${esc(r.alert)}</strong>`:''}</p>`;}).join('')
   :'Ninguém na fila. Chega mais! 💈';}catch(e){}}
 document.querySelector('#queue-form').addEventListener('submit',async e=>{e.preventDefault();
  const f=new FormData(e.target);const d=await(await fetch('/api/fila',{method:'POST',headers:{'Content-Type':'application/json'},
  body:JSON.stringify(Object.fromEntries(f))})).json();
  if(d.ok&&d.me){myQueueId=d.me.id;localStorage.setItem('dominus-queue-id',myQueueId);
-  document.querySelector('#queue-msg').textContent='✅ Você é o '+d.me.position+'º da fila, ≈ '+d.me.eta_min+' min. '+(d.me.alert||'');}
+  document.querySelector('#queue-msg').textContent='✅ Tu é o '+d.me.position+'º da fila, ≈ '+d.me.eta_min+' min. '+(d.me.alert||'');}
  loadQueue();});
-document.querySelector('#queue-next').onclick=async()=>{await fetch('/api/fila/avancar',{method:'POST'});loadQueue();};
 loadQueue();setInterval(loadQueue,15000);
 </script>
 
@@ -266,22 +361,22 @@ loadQueue();setInterval(loadQueue,15000);
  <div class="wrap"><p class="eyebrow">Clube Dominus</p><h2 class="display">Níveis do <em>Clube</em></h2>
  <div class="levels-grid"><?php foreach([['Bronze','🥉',90],['Ouro','🥇',260],['Dominus','♛',620]] as [$nm,$ic,$pts]):
   $lv=Extras::level($pts);?>
-  <article class="card level-card"><h3><?=$ic?> <?=$nm?></h3><p><?=$lv['benefit']?></p>
-  <div class="progress" role="progressbar" aria-valuenow="<?=$lv['progress']?>" aria-valuemin="0" aria-valuemax="100">
-  <span style="width:<?=$lv['progress']?>%"></span></div>
-  <p><small><?=$pts?> pts de exemplo · <?=$lv['next']?'faltam '.($lv['next']-$pts).' pro próximo nível':'nível máximo 👑'?></small></p></article><?php endforeach;?></div>
+  <article class="card level-card"><h3><?=$e($ic)?> <?=$e($nm)?></h3><p><?=$e($lv['benefit'])?></p>
+  <div class="progress" role="progressbar" aria-valuenow="<?=$e($lv['progress'])?>" aria-valuemin="0" aria-valuemax="100">
+  <span style="width:<?=$e($lv['progress'])?>%"></span></div>
+  <p><small><?=$e($pts)?> pts de exemplo · <?=$lv['next']?'faltam '.($lv['next']-$pts).' pro próximo nível':'nível máximo 👑'?></small></p></article><?php endforeach;?></div>
  <p class="visit">Preço transparente: 🔥 horário nobre (17h–19h) +10% · 👑 Clube fora de pico −15%. O Dom mostra o valor fechado antes de confirmar.</p>
  </div></section>
 
 <section class="band gallery-band"><span class="ghost-num light" aria-hidden="true">07</span>
- <div class="wrap"><p class="eyebrow">Quem já sentou na cadeira</p><h2 class="display">Avaliações <em>com foto</em></h2>
+ <div class="wrap"><p class="eyebrow">Quem já sentou na cadeira · avaliações demonstrativas</p><h2 class="display">Avaliações <em>com foto</em></h2>
  <div class="gallery-grid"><?php $gal=$p->query("SELECT * FROM ratings WHERE photo IS NOT NULL ORDER BY id DESC LIMIT 6")->fetchAll();
-  foreach($gal as $g):?><figure class="gallery-card"><img src="<?=$g['photo']?>" alt="Foto do corte <?=$g['cut_name']?>" loading="lazy">
+  foreach($gal as $g):?><figure class="gallery-card"><img src="<?=$e($g['photo'])?>" alt="Foto do corte <?=$e($g['cut_name'])?>" loading="lazy">
   <figcaption><strong><?=htmlspecialchars($g['name'])?></strong> <?=str_repeat('⭐',(int)$g['stars'])?><br>
-  <?=htmlspecialchars($g['comment'])?><br><small><?=$g['cut_name']?></small></figcaption></figure><?php endforeach;?></div>
+  <?=htmlspecialchars($g['comment'])?><br><small><?=$e($g['cut_name'])?></small></figcaption></figure><?php endforeach;?></div>
  <p><a class="btn gold big" href="/avaliacoes">⭐ Avaliar com foto</a>
  <a class="btn ghost big" href="/simulador">🪞 Simulador de estilo</a>
- <a class="btn ghost big" href="/tv">📺 Modo TV</a></p></div></section>
+</p></div></section>
 <?php foot($cfg); exit; }
 
 if($uri==='/cortes'||str_starts_with($uri,'/cortes/')){
@@ -290,13 +385,13 @@ if($uri==='/cortes'||str_starts_with($uri,'/cortes/')){
   if(!$c){ http_response_code(404); head('Corte não encontrado'); echo '<section class="blk"><h2>Corte não encontrado</h2><p><a href="/cortes">Ver catálogo</a></p></section>'; foot($cfg); exit; }
   head($c['name']); ?>
 <section class="cut-detail"><div class="wrap cut-detail-grid">
- <figure class="cut-detail-photo tilt-l"><img src="/assets/img/cortes/<?=$c['img']?>" alt="Homem com corte <?=$c['name']?>"></figure>
- <div><p class="eyebrow">Catálogo Dominus</p><h2 class="display giant"><?=$c['name']?></h2>
- <p class="cut-desc"><?=$c['descr']?></p>
- <ul class="cut-facts"><li>💰 <?=$money($c['price'])?></li><li>⏱️ <?=$c['duration']?> minutos</li>
- <li>🪮 Manutenção <?=$c['maintenance']?></li><li>📏 Comprimento <?=$c['length']?></li>
- <li>🏷️ <?=str_replace(',',', ',$c['tags'])?></li></ul>
- <div class="cta"><button class="btn gold big" data-open-flow data-cut="<?=$c['slug']?>">✂️ Agendar esse corte</button>
+ <figure class="cut-detail-photo tilt-l"><img src="/assets/img/cortes/<?=$e($c['img'])?>" alt="Homem com corte <?=$e($c['name'])?>"></figure>
+ <div><p class="eyebrow">Catálogo Dominus</p><h2 class="display giant"><?=$e($c['name'])?></h2>
+ <p class="cut-desc"><?=$e($c['descr'])?></p>
+ <ul class="cut-facts"><li>💰 <?=$money($c['price'])?></li><li>⏱️ <?=$e($c['duration'])?> minutos</li>
+ <li>🪮 Manutenção <?=$e($c['maintenance'])?></li><li>📏 Comprimento <?=$e($c['length'])?></li>
+ <li>🏷️ <?=$e(str_replace(',',', ',$c['tags']))?></li></ul>
+ <div class="cta"><button class="btn gold big" data-open-flow data-cut="<?=$e($c['slug'])?>">✂️ Agendar esse corte</button>
  <a class="btn ghost big" href="/cortes">Voltar ao catálogo</a></div></div></div></section>
 <?php foot($cfg); exit; }
  $cat=$_GET['cat']??'todos'; $q=trim($_GET['q']??''); $sort=$_GET['sort']??'pop';
@@ -315,17 +410,17 @@ if($uri==='/cortes'||str_starts_with($uri,'/cortes/')){
 <section class="blk"><form class="cuts-filter" method="get" action="/cortes" role="search">
  <label>Buscar <input type="search" name="q" value="<?=htmlspecialchars($q)?>" placeholder="ex.: fade, franja…"></label>
  <label>Estilo <select name="cat"><?php foreach(['todos'=>'Todos','classico'=>'Clássico','moderno'=>'Moderno','curto'=>'Curto','medio'=>'Médio','longo'=>'Longo'] as $v=>$l):?>
-  <option value="<?=$v?>" <?=$cat===$v?'selected':''?>><?=$l?></option><?php endforeach;?></select></label>
+  <option value="<?=$e($v)?>" <?=$cat===$v?'selected':''?>><?=$e($l)?></option><?php endforeach;?></select></label>
  <label>Ordenar <select name="sort"><?php foreach(['pop'=>'Mais pedidos','preco-asc'=>'Menor preço','preco-desc'=>'Maior preço','tempo'=>'Mais rápido','nome'=>'Nome'] as $v=>$l):?>
-  <option value="<?=$v?>" <?=$sort===$v?'selected':''?>><?=$l?></option><?php endforeach;?></select></label>
+  <option value="<?=$e($v)?>" <?=$sort===$v?'selected':''?>><?=$e($l)?></option><?php endforeach;?></select></label>
  <button class="btn gold" type="submit">Filtrar</button></form>
  <p role="status"><?=count($cuts)?> corte(s) encontrado(s)</p>
  <div class="cuts-grid"><?php foreach($cuts as $n=>$c):?>
-  <article class="cut-card tilt-<?=$n%2?'r':'l'?>"><a href="/cortes/<?=$c['slug']?>"><img src="/assets/img/cortes/<?=$c['img']?>" alt="Corte <?=$c['name']?>" loading="lazy"></a>
-   <span class="cut-tag"><?=explode(',',$c['tags'])[0]?></span><h3><?=$c['name']?></h3><p><?=$c['descr']?></p>
-   <p class="cut-meta"><?=$money($c['price'])?> · <?=$c['duration']?> min · manutenção <?=$c['maintenance']?></p>
-   <div class="cta"><button class="btn gold" data-open-flow data-cut="<?=$c['slug']?>">Agendar esse corte</button>
-   <a class="btn ghost" href="/cortes/<?=$c['slug']?>">Detalhes</a></div></article><?php endforeach;?></div>
+  <article class="cut-card tilt-<?=$n%2?'r':'l'?>"><a href="/cortes/<?=$e($c['slug'])?>"><img src="/assets/img/cortes/<?=$e($c['img'])?>" alt="Corte <?=$e($c['name'])?>" loading="lazy"></a>
+   <span class="cut-tag"><?=$e(explode(',',$c['tags'])[0])?></span><h3><?=$e($c['name'])?></h3><p><?=$e($c['descr'])?></p>
+   <p class="cut-meta"><?=$money($c['price'])?> · <?=$e($c['duration'])?> min · manutenção <?=$e($c['maintenance'])?></p>
+   <div class="cta"><button class="btn gold" data-open-flow data-cut="<?=$e($c['slug'])?>">Agendar esse corte</button>
+   <a class="btn ghost" href="/cortes/<?=$e($c['slug'])?>">Detalhes</a></div></article><?php endforeach;?></div>
  <?php if(!$cuts):?><p>Nenhum corte com esse filtro. <a href="/cortes">Limpar</a></p><?php endif;?>
 </section>
 <?php foot($cfg); exit; }
@@ -334,16 +429,17 @@ if($uri==='/loja'){ head('Loja'); ?><section class="shop-hero"><div class="wrap"
 <section class="blk shop-page"><div class="split shop-split"><img class="shop-photo tilt-l" src="/assets/img/loja.webp" alt="Prateleira de produtos Dominus">
 <div>
 <div class="card"><h3>🛒 Carrinho</h3><div id="cart">Vazio por enquanto.</div>
-<p><input id="buyer" placeholder="Seu nome" aria-label="Seu nome"></p>
+<p><input id="buyer" placeholder="Teu nome" aria-label="Teu nome"></p>
 <button class="btn gold" id="checkout">Fechar pedido</button><p id="cart-msg" role="status"></p></div></div></div>
-<div class="shelf shelf-all"><?php foreach($products as $n=>$pr):?><article class="shelf-card tilt-<?=$n%2?'r':'l'?>"><h3><?=$pr['emoji']?> <?=htmlspecialchars($pr['name'])?></h3>
+<div class="shelf shelf-all"><?php foreach($products as $n=>$pr):?><article class="shelf-card tilt-<?=$n%2?'r':'l'?>"><h3><?=$e($pr['emoji'])?> <?=htmlspecialchars($pr['name'])?></h3>
 <p><?=htmlspecialchars($pr['descr'])?></p><p class="price"><?=$money($pr['price'])?></p>
 <p><?=$pr['stock']>0?($pr['stock']<=3?'<span class="badge">🔥 últimas '.$pr['stock'].' unidades</span>':'Em estoque'):'<span class="badge">Esgotado</span>'?></p>
-<?php if($pr['stock']>0):?><button class="btn" onclick="addCart(<?=$pr['id']?>,'<?=addslashes($pr['name'])?>',<?=$pr['price']?>)">Adicionar</button><?php endif;?>
+<?php if($pr['stock']>0):?><button class="btn" onclick="addCart(<?=(int)$pr['id']?>,<?=htmlspecialchars(json_encode($pr['name'],JSON_UNESCAPED_UNICODE),ENT_QUOTES)?>,<?=(float)$pr['price']?>)">Adicionar</button><?php endif;?>
 </article><?php endforeach;?></div></section>
-<script>let cart={};function addCart(id,name,price){cart[id]=cart[id]||{id,name,price,qty:0};cart[id].qty++;render();}
+<script>const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let cart={};function addCart(id,name,price){cart[id]=cart[id]||{id,name,price,qty:0};cart[id].qty++;render();}
 function render(){const items=Object.values(cart);document.querySelector('#cart').innerHTML=items.length?
- items.map(i=>`${i.qty}× ${i.name} — R$ ${(i.qty*i.price).toFixed(2).replace('.',',')}`).join('<br>')+
+ items.map(i=>`${i.qty}× ${esc(i.name)} — R$ ${(i.qty*i.price).toFixed(2).replace('.',',')}`).join('<br>')+
  `<hr><strong>Total: R$ ${items.reduce((a,i)=>a+i.qty*i.price,0).toFixed(2).replace('.',',')}</strong>`:'Vazio por enquanto.';}
 document.querySelector('#checkout').onclick=async()=>{const items=Object.values(cart);if(!items.length)return;
  const r=await fetch('/api/checkout',{method:'POST',headers:{'Content-Type':'application/json'},
@@ -366,62 +462,66 @@ if($uri==='/painel'){ head('Painel do dono');
 <div class="card"><h3>📅 Agendamentos ativos</h3><p class="price"><?=count($apps)?></p></div>
 <div class="card"><h3>🚨 Alertas</h3><p class="price"><?=count($alerts)?></p></div></div>
 <?php foreach($alerts as $a):?><div class="alert">🚨 <?=htmlspecialchars($a['message'])?> <small><?=htmlspecialchars(substr($a['created_at'],0,16))?></small></div><?php endforeach;?>
-<h3>Faturamento por barbeiro</h3><?php foreach($byBarber as $r):?><p><?=htmlspecialchars($r['name'])?> — <?=$r['c']?> cortes · <?=$money($r['v'])?></p>
+<h3>Faturamento por barbeiro</h3><?php foreach($byBarber as $r):?><p><?=htmlspecialchars($r['name'])?> — <?=$e($r['c'])?> cortes · <?=$money($r['v'])?></p>
 <div style="background:#241a0e;border-radius:8px;height:18px"><div style="height:18px;border-radius:8px;background:linear-gradient(90deg,#d4a72c,#f3c94f);width:<?=round(100*$r['v']/$max)?>%"></div></div><?php endforeach;?>
 <h3>✂️ Cortes mais pedidos</h3><?php $topCuts=$p->query("SELECT c.name,c.popularity+COUNT(a.id) total FROM cuts c LEFT JOIN appointments a ON a.cut_id=c.id AND a.status='confirmado' GROUP BY c.id ORDER BY total DESC LIMIT 5")->fetchAll();
  $maxCut=max(1,...array_map(fn($r)=>(int)$r['total'],$topCuts)); foreach($topCuts as $r):?>
-<p><?=htmlspecialchars($r['name'])?> — <?=$r['total']?> pedidos</p>
+<p><?=htmlspecialchars($r['name'])?> — <?=$e($r['total'])?> pedidos</p>
 <div style="background:#241a0e;border-radius:8px;height:18px"><div style="height:18px;border-radius:8px;background:linear-gradient(90deg,#d4a72c,#f3c94f);width:<?=round(100*$r['total']/$maxCut)?>%"></div></div><?php endforeach;?>
 <h3>Agenda</h3><div style="overflow:auto"><table><tr><th>Código</th><th>Cliente</th><th>Serviço</th><th>Barbeiro</th><th>Quando</th><th>Valor</th></tr>
-<?php foreach($apps as $a):?><tr><td><?=$a['code']?></td><td><?=htmlspecialchars($a['client_name'])?></td><td><?=$a['sn']?></td><td><?=$a['bn']?></td><td><?=date('d/m',strtotime($a['date']))?> <?=$a['time']?></td><td><?=$money($a['price'])?></td></tr><?php endforeach;?></table></div>
+<?php foreach($apps as $a):?><tr><td><?=$e($a['code'])?></td><td><?=htmlspecialchars($a['client_name'])?></td><td><?=$e($a['sn'])?></td><td><?=$e($a['bn'])?></td><td><?=date('d/m',strtotime($a['date']))?> <?=$e($a['time'])?></td><td><?=$money($a['price'])?></td></tr><?php endforeach;?></table></div>
 <h3>Estoque</h3><table><tr><th>Produto</th><th>Estoque</th><th>Preço</th></tr>
-<?php foreach($products as $pr):?><tr><td><?=$pr['emoji']?> <?=htmlspecialchars($pr['name'])?></td><td><?=$pr['stock']<=3?'<span class="badge">⚠️ '.$pr['stock'].'</span>':$pr['stock']?></td><td><?=$money($pr['price'])?></td></tr><?php endforeach;?></table>
+<?php foreach($products as $pr):?><tr><td><?=$e($pr['emoji'])?> <?=htmlspecialchars($pr['name'])?></td><td><?=$pr['stock']<=3?'<span class="badge">⚠️ '.$pr['stock'].'</span>':$pr['stock']?></td><td><?=$money($pr['price'])?></td></tr><?php endforeach;?></table>
 <h3>Pedidos da loja</h3><table><tr><th>Código</th><th>Cliente</th><th>Itens</th><th>Total</th><th>Status</th></tr>
-<?php foreach($orders as $o):?><tr><td><?=$o['code']?></td><td><?=htmlspecialchars($o['client_name'])?></td>
-<td><?=htmlspecialchars(implode(', ',array_map(fn($i)=>$i['qty'].'× '.$i['name'],json_decode($o['items'],true)?:[])))?></td><td><?=$money($o['total'])?></td><td><span class="badge"><?=$o['status']?></span></td></tr><?php endforeach;?></table>
+<?php foreach($orders as $o):?><tr><td><?=$e($o['code'])?></td><td><?=htmlspecialchars($o['client_name'])?></td>
+<td><?=htmlspecialchars(implode(', ',array_map(fn($i)=>$i['qty'].'× '.$i['name'],json_decode($o['items'],true)?:[])))?></td><td><?=$money($o['total'])?></td><td><span class="badge"><?=$e($o['status'])?></span></td></tr><?php endforeach;?></table>
 
 <?php $rep=Extras::report($p);$fc=Extras::forecast($p); ?>
 <h3>📊 Relatório do dono</h3>
 <div class="grid"><div class="card"><h3>Total geral</h3><p class="price"><?=$money($rep['total'])?></p></div>
 <div class="card"><h3>Ticket médio</h3><p class="price"><?=$money($rep['ticket'])?></p></div>
 <div class="card"><h3>Hoje</h3><p class="price"><?=$money($rep['today'])?></p><p>Comissão da equipe (40%): <?=$money($rep['commissionToday'])?></p></div>
-<div class="card"><h3>Top da casa</h3><p>💈 <?=$rep['topBarber']['name']??'—'?> · <?=$money($rep['topBarber']['v']??0)?></p>
-<p>✂️ <?=$rep['topService']['name']??'—'?> · <?=$rep['topService']['c']??0?> pedidos</p></div></div>
+<div class="card"><h3>Top da casa</h3><p>💈 <?=$e($rep['topBarber']['name']??'—')?> · <?=$money($rep['topBarber']['v']??0)?></p>
+<p>✂️ <?=$e($rep['topService']['name']??'—')?> · <?=$e($rep['topService']['c']??0)?> pedidos</p></div></div>
 <canvas id="rev-chart" width="900" height="260" aria-label="Gráfico de faturamento dos últimos 14 dias"></canvas>
 <script>
-const byDay=<?=json_encode($rep['byDay'])?>;const c=document.querySelector('#rev-chart'),g=c.getContext('2d');
+const byDay=<?=json_encode($rep['byDay'],JSON_HEX_TAG|JSON_HEX_APOS|JSON_HEX_QUOT)?>;const c=document.querySelector('#rev-chart'),g=c.getContext('2d');
 const max=Math.max(1,...byDay.map(d=>+d.v));g.fillStyle='#d4a72c';g.font='13px Archivo';
 byDay.forEach((d,i)=>{const h=200*(+d.v)/max,x=30+i*62;g.fillRect(x,225-h,42,h);
  g.fillStyle='#fff';g.fillText(d.date.slice(8)+'/'+d.date.slice(5,7),x,245);g.fillStyle='#d4a72c';});
 </script>
 <h3>🔮 Previsão de movimento</h3>
-<p>Pico histórico: <strong><?=$fc['peak']['day']?> de <?=$fc['peak']['band']?></strong>.
-Hora fraca: <strong><?=$fc['weak']['day']?> de <?=$fc['weak']['band']?></strong>.
+<p>Pico histórico: <strong><?=$e($fc['peak']['day'])?> de <?=$e($fc['peak']['band'])?></strong>.
+Hora fraca: <strong><?=$e($fc['weak']['day'])?> de <?=$e($fc['weak']['band'])?></strong>.
 Sugestão do Dom: <?=htmlspecialchars($fc['suggestion'])?></p>
 <div style="overflow:auto"><table><tr><th>Dia</th><th>Manhã</th><th>Tarde</th><th>Noite</th></tr>
 <?php for($d=1;$d<=6;$d++):?><tr><td><?=$fc['days'][$d]?></td>
 <?php foreach(['manhã','tarde','noite'] as $band):$v=$fc['grid'][$d][$band]??0;?>
-<td><span class="heat" style="opacity:<?=0.25+0.75*$v/$fc['max']?>"><?=$v?></span></td><?php endforeach;?></tr><?php endfor;?></table></div>
+<td><span class="heat" style="opacity:<?=0.25+0.75*$v/$fc['max']?>"><?=$e($v)?></span></td><?php endforeach;?></tr><?php endfor;?></table></div>
+<h3>⏳ Fila ao vivo (dono)</h3><p><button class="btn gold" id="queue-next" type="button">▶ Chamar próximo da fila</button>
+<span id="queue-next-msg" role="status"></span></p>
+<script>document.querySelector('#queue-next').onclick=async()=>{
+ const d=await(await fetch('/api/fila/avancar',{method:'POST'})).json();
+ document.querySelector('#queue-next-msg').textContent=d.ok?' ✅ Fila avançou.':' ⚠️ Erro';};</script>
 <h3>🗓️ Agenda de hoje — arrasta pra remarcar</h3>
 <p>Arrasta o card do cliente pra outro horário livre. Comissão do dia por barbeiro: 40% do que ele faturou hoje.</p>
-<?php $timesAll=['09:00','10:00','11:00','13:00','14:00','15:00','16:00','17:00','18:00','19:00'];
-$todayApps=$p->prepare("SELECT a.*,COALESCE('Corte '||ct.name,s.name) sn FROM appointments a JOIN services s ON s.id=a.service_id
+<?php $todayApps=$p->prepare("SELECT a.*,COALESCE('Corte '||ct.name,s.name) sn FROM appointments a JOIN services s ON s.id=a.service_id
  LEFT JOIN cuts ct ON ct.id=a.cut_id WHERE a.date=? AND a.status='confirmado'");$todayApps->execute([$today]);$todayApps=$todayApps->fetchAll();
 $blocks=$p->prepare('SELECT * FROM barber_blocks WHERE date>=? ORDER BY date,time');$blocks->execute([$today]);$blocks=$blocks->fetchAll(); ?>
 <div class="agenda-grid"><?php foreach($barbers as $b):
  $mine=array_filter($todayApps,fn($a)=>$a['barber_id']==$b['id']);
  $fat=array_sum(array_map(fn($a)=>(float)$a['price'],$mine)); ?>
- <div class="card"><h3>💈 <?=$b['name']?></h3><p>Hoje: <?=$money($fat)?> · comissão <?=$money($fat*0.4)?></p>
+ <div class="card"><h3>💈 <?=$e($b['name'])?></h3><p>Hoje: <?=$money($fat)?> · comissão <?=$money($fat*0.4)?></p>
  <?php foreach($timesAll as $t): $app=null;foreach($mine as $a)if($a['time']===$t)$app=$a;
   $blocked=array_filter($blocks,fn($x)=>$x['barber_id']==$b['id']&&$x['date']===$today&&$x['time']===$t); ?>
-  <div class="slot" data-time="<?=$t?>"><span><?=$t?></span>
-  <?php if($app):?><div class="appt" draggable="true" data-id="<?=$app['id']?>"><?=$app['client_name']?> · <?=$app['sn']?> · <?=$money($app['price'])?></div>
+  <div class="slot" data-time="<?=$e($t)?>"><span><?=$e($t)?></span>
+  <?php if($app):?><div class="appt" draggable="true" data-id="<?=$e($app['id'])?>"><?=$e($app['client_name'])?> · <?=$e($app['sn'])?> · <?=$money($app['price'])?></div>
   <?php elseif($blocked):?><span class="badge">🚫 folga</span><?php else:?><small>livre</small><?php endif;?></div>
  <?php endforeach;?></div><?php endforeach;?></div>
 <form class="card" id="block-form"><h3>🚫 Bloquear folga</h3>
-<select name="barber_id"><?php foreach($barbers as $b):?><option value="<?=$b['id']?>"><?=$b['name']?></option><?php endforeach;?></select>
+<select name="barber_id"><?php foreach($barbers as $b):?><option value="<?=$e($b['id'])?>"><?=$e($b['name'])?></option><?php endforeach;?></select>
 <input type="date" name="date" required value="<?=date('Y-m-d',strtotime('+1 day'))?>">
-<select name="time"><?php foreach($timesAll as $t):?><option><?=$t?></option><?php endforeach;?></select>
+<select name="time"><?php foreach($timesAll as $t):?><option><?=$e($t)?></option><?php endforeach;?></select>
 <input name="reason" placeholder="Motivo (folga, médico…)">
 <button class="btn gold" type="submit">Bloquear</button><span id="block-msg" role="status"></span></form>
 <script>
@@ -441,8 +541,8 @@ document.querySelector('#block-form').addEventListener('submit',async e=>{e.prev
 <h3>Clientes, etiquetas, aniversário e retorno</h3><table><tr><th>Nome</th><th>Etiquetas</th><th>Clube</th><th>Créditos</th><th>Última visita</th><th>Ação</th></tr>
 <?php foreach($clients as $c): $sumido=$c['last_visit']&&strtotime($c['last_visit'])<strtotime('-30 days'); $aniv=$c['birthday']===date('m-d');?>
 <tr><td><?=htmlspecialchars($c['name'])?></td><td><?=htmlspecialchars($c['tags'])?><?=$aniv?' <span class="badge">🎂 hoje</span>':''?><?=$sumido?' <span class="badge">sumido</span>':''?></td>
-<td><?php $lv=Extras::level((int)($c['club_points']??0)); echo $c['club']?$lv['icon'].' '.$lv['name'].' ('.$lv['points'].' pts)':'—'; ?></td><td><?=$c['credits']?></td><td><?=$c['last_visit']?date('d/m/Y',strtotime($c['last_visit'])):'—'?></td>
-<td><a href="https://wa.me/55<?=preg_replace('/\D/','',$c['phone'])?>?text=<?=urlencode($aniv?'Feliz aniversário, '.$c['name'].'! 🎂 A Dominus tem um presente pra você.':'Fala, '.$c['name'].'! Sentimos sua falta na Dominus. Bora agendar? ✂️')?>" target="_blank" rel="noopener">Mensagem pronta</a></td></tr><?php endforeach;?></table>
+<td><?php $lv=Extras::level((int)($c['club_points']??0)); echo $c['club']?$lv['icon'].' '.$lv['name'].' ('.$lv['points'].' pts)':'—'; ?></td><td><?=$e($c['credits'])?></td><td><?=$c['last_visit']?date('d/m/Y',strtotime($c['last_visit'])):'—'?></td>
+<td><a href="https://wa.me/55<?=preg_replace('/\D/','',$c['phone'])?>?text=<?=urlencode($aniv?'Feliz aniversário, '.$c['name'].'! 🎂 A Dominus tem um presente pra ti.':'Fala, '.$c['name'].'! Sentimos sua falta na Dominus. Bora agendar? ✂️')?>" target="_blank" rel="noopener">Mensagem pronta</a></td></tr><?php endforeach;?></table>
 </section><?php foot($cfg); exit; }
 if($uri==='/teia'){ head('Teia do fluxo'); ?>
 <section style="padding:1.2rem;max-width:1500px;margin:auto"><h2>Teia <em>do fluxo</em> 🕸️</h2>
@@ -458,18 +558,19 @@ if($uri==='/teia'){ head('Teia do fluxo'); ?>
 <button class="btn gold" id="ed-save">Salvar e o Dom obedece</button>
 <p>Gatilhos: botão na página, texto livre, promoção do dia, retorno de cliente sumido e aniversário.</p></aside></div>
 <script>
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const box=document.querySelector('#teia-box'),world=document.querySelector('#teia-world'),svg=document.querySelector('#teia-svg');
 let nodes=[],edges=[],scale=.62,panX=10,panY=10,sel=null;
 const EDGES=[['inicio','boasvindas'],['boasvindas','menu'],['menu','agendar'],['agendar','combo'],['combo','barbeiro'],['agendar','barbeiro'],['barbeiro','dia'],['dia','horario'],['horario','lotado'],['lotado','fila'],['horario','confirmar'],['confirmar','confirmado'],['menu','loja'],['loja','pedido'],['menu','clube'],['menu','indicacao'],['menu','avaliacao'],['avaliacao','gerente'],['menu','humano'],['promo','menu'],['confirmado','loja']];
 async function load(){const r=await fetch('/api/teia');const d=await r.json();nodes=d.nodes;render();
- const v=document.querySelector('#versions');v.innerHTML=d.versions.map(x=>`<option value="${x.id}">${x.label} · ${x.created_at.slice(0,16).replace('T',' ')}</option>`).join('')||'<option value="">sem versões</option>';}
+ const v=document.querySelector('#versions');v.innerHTML=d.versions.map(x=>`<option value="${+x.id}">${esc(x.label)} · ${esc(String(x.created_at).slice(0,16).replace('T',' '))}</option>`).join('')||'<option value="">sem versões</option>';}
 function apply(){world.style.transform=`translate(${panX}px,${panY}px) scale(${scale})`;drawEdges();drawMini();}
 function render(){world.querySelectorAll('.node').forEach(e=>e.remove());
  const max=Math.max(...nodes.map(n=>+n.passes),1);
  nodes.forEach(n=>{const el=document.createElement('div');el.className='node';el.dataset.slug=n.slug;
   el.style.left=n.x+'px';el.style.top=n.y+'px';el.style.boxShadow=`0 0 ${Math.round(22*(n.passes/max))}px rgba(212,167,44,${.15+.5*(n.passes/max)})`;
   const clicks=JSON.parse(n.clicks||'{}');const top=Object.entries(clicks).sort((a,b)=>b[1]-a[1])[0];
-  el.innerHTML=`<span class="tp">${n.type}</span><h4>${n.title}</h4><small>${n.passes} passagens${top?' · top: '+top[0]+' ('+top[1]+')':''}</small>`;
+  el.innerHTML=`<span class="tp">${esc(n.type)}</span><h4>${esc(n.title)}</h4><small>${+n.passes} passagens${top?' · top: '+esc(top[0])+' ('+(+top[1])+')':''}</small>`;
   el.addEventListener('pointerdown',e=>startDrag(e,n,el));el.addEventListener('click',()=>select(n));
   world.appendChild(el);});
  apply();}

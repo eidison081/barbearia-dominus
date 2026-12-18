@@ -39,7 +39,7 @@ $r=$f->handle(['name'=>'Zé','phone'=>'81966665555','step'=>'phone'],'8196666555
 ok(str_contains(implode(' ',$r['messages']),'Mensagem editada na teia'),'fluxo obedece edição da teia');
 ok((int)$p->query("SELECT passes FROM flow_nodes WHERE slug='menu'")->fetchColumn()>390,'estatística por bloco sobe');
 // fila de espera: lota um dia
-$date=date('Y-m-d',strtotime('+2 days'));
+$date=date('Y-m-d',strtotime('+2 days')); if(date('w',strtotime($date))==='0')$date=date('Y-m-d',strtotime('+3 days')); // domingo fecha
 foreach(['09:00','10:00','11:00','13:00','14:00','15:00','16:00','17:00','18:00','19:00'] as $i=>$t)
  $p->prepare("INSERT INTO appointments(code,client_name,service_id,barber_id,date,time,price,created_at) VALUES(?,?,?,?,?,?,?,?)")
   ->execute(['DOM-9'.$i,'X',1,2,$date,$t,45,date('c')]);
@@ -116,4 +116,34 @@ $idx=file_get_contents(dirname(__DIR__).'/public/index.php');
 foreach(['/api/fila','/api/painel/mover','/api/painel/folga','/api/avaliar','/tv','/simulador','/avaliacoes','draggable','requestFullscreen','toDataURL'] as $needle)
  ok(str_contains($idx,$needle),"rota/recurso $needle");
 ok(in_array('13:00',array_diff(['09:00','13:00'],$f->freeTimes(2,date('Y-m-d',strtotime('+1 day'))))),'folga bloqueia horário no fluxo');
+// ===== F1+F2 (diagnóstico 18/12/2026) =====
+ok($p->query("SELECT name FROM barbers WHERE id=1")->fetchColumn()==='Rafael “Navalha”','F1 Rafael sem barras');
+$lay2=file_get_contents(dirname(__DIR__).'/views/layout.php');
+$nav=substr($lay2,strpos($lay2,'<nav'),strpos($lay2,'</nav>')-strpos($lay2,'<nav'));
+ok(!str_contains($nav,'/painel')&&!str_contains($nav,'/teia')&&!str_contains($nav,'/tv'),'F1 menu cliente sem Painel/Teia/TV');
+ok(str_contains($lay2,'demo-links')&&str_contains($lay2,'/painel'),'F1 acesso demo no rodapé (professor)');
+ok(str_contains($lay2,'menu-toggle')&&str_contains($css,'.top nav.open'),'F1 menu hambúrguer mobile');
+ok(!str_contains($idx,'Chamar próximo (dono)')&&str_contains($idx,'Chamar próximo da fila'),'F1 chamar próximo só no painel');
+ok(!str_contains($idx,'4,9★')&&str_contains($idx,'depoimento demonstrativo'),'F1 nota/depoimentos honestos');
+$q2=Extras::queue($p);ok($q2&&!array_key_exists('phone',$q2[0]),'F2 fila pública sem telefone');
+ok(str_contains($idx,'X-CSRF-Token')||str_contains($lay2,'X-CSRF-Token'),'F2 CSRF automático sem senha');
+ok(str_contains($idx,'Content-Security-Policy')&&str_contains($idx,'nosniff'),'F2 headers de segurança');
+$ht=file_get_contents(dirname(__DIR__).'/.htaccess');
+ok(str_contains($ht,'sqlite')&&str_contains($ht,'database|storage'),'F2 .htaccess bloqueia dev/dados');
+ok(str_contains($idx,'getimagesizefromstring'),'F2 upload valida imagem de verdade');
+// preço adulterado no state é ignorado (servidor manda)
+$nextSat=date('Y-m-d',strtotime('next saturday'));
+$stT=['name'=>'Tamper','phone'=>'81944443333','step'=>'confirm','service_id'=>1,'service_name'=>'Corte Taper Fade',
+ 'cut_id'=>12,'cut_name'=>'Taper Fade','cut_slug'=>'taper-fade','price'=>0.01,
+ 'barber_id'=>3,'barber_name'=>'Lucas','date'=>$nextSat,'time'=>'14:00','when'=>'x'];
+$rT=$f->handle($stT,'','confirm_yes');
+$rowT=$p->query("SELECT price,code FROM appointments WHERE client_name='Tamper' ORDER BY id DESC LIMIT 1")->fetch();
+ok($rowT&&(float)$rowT['price']===50.0,'F2 preço vem do banco, não do navegador');
+ok($rowT&&preg_match('/^DOM-\d{6}$/',$rowT['code']),'F2 código de agendamento com 6 dígitos');
+// domingo não agenda
+$sunday=date('Y-m-d',strtotime('next sunday'));
+$rS=$f->handle(['name'=>'Dom','step'=>'confirm','service_id'=>1,'service_name'=>'Corte','barber_id'=>3,
+ 'date'=>$sunday,'time'=>'10:00'],'','confirm_yes');
+ok(str_contains(implode(' ',$rS['messages']),'Domingo'),'F2 domingo bloqueado no servidor');
+ok((int)$p->query("SELECT COUNT(*) FROM appointments WHERE client_name='Dom'")->fetchColumn()===0,'F2 domingo não persistiu');
 echo "\n$pass passaram, $fail falharam\n";exit($fail?1:0);

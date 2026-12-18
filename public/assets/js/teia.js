@@ -1,15 +1,16 @@
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const box=document.querySelector('#teia-box'),world=document.querySelector('#teia-world'),svg=document.querySelector('#teia-svg');
 let nodes=[],edges=[],scale=.62,panX=10,panY=10,sel=null;
 const EDGES=[['inicio','boasvindas'],['boasvindas','menu'],['menu','agendar'],['agendar','combo'],['combo','barbeiro'],['agendar','barbeiro'],['barbeiro','dia'],['dia','horario'],['horario','lotado'],['lotado','fila'],['horario','confirmar'],['confirmar','confirmado'],['menu','loja'],['loja','pedido'],['menu','clube'],['menu','indicacao'],['menu','avaliacao'],['avaliacao','gerente'],['menu','humano'],['promo','menu'],['confirmado','loja']];
 async function load(){const r=await fetch('/api/teia');const d=await r.json();nodes=d.nodes;render();
- const v=document.querySelector('#versions');v.innerHTML=d.versions.map(x=>`<option value="${x.id}">${x.label} · ${x.created_at.slice(0,16).replace('T',' ')}</option>`).join('')||'<option value="">sem versões</option>';}
+ const v=document.querySelector('#versions');v.innerHTML=d.versions.map(x=>`<option value="${+x.id}">${esc(x.label)} · ${esc(String(x.created_at).slice(0,16).replace('T',' '))}</option>`).join('')||'<option value="">sem versões</option>';}
 function apply(){world.style.transform=`translate(${panX}px,${panY}px) scale(${scale})`;drawEdges();drawMini();}
 function render(){world.querySelectorAll('.node').forEach(e=>e.remove());
  const max=Math.max(...nodes.map(n=>+n.passes),1);
  nodes.forEach(n=>{const el=document.createElement('div');el.className='node';el.dataset.slug=n.slug;
   el.style.left=n.x+'px';el.style.top=n.y+'px';el.style.boxShadow=`0 0 ${Math.round(22*(n.passes/max))}px rgba(212,167,44,${.15+.5*(n.passes/max)})`;
   const clicks=JSON.parse(n.clicks||'{}');const top=Object.entries(clicks).sort((a,b)=>b[1]-a[1])[0];
-  el.innerHTML=`<span class="tp">${n.type}</span><h4>${n.title}</h4><small>${n.passes} passagens${top?' · top: '+top[0]+' ('+top[1]+')':''}</small>`;
+  el.innerHTML=`<span class="tp">${esc(n.type)}</span><h4>${esc(n.title)}</h4><small>${+n.passes} passagens${top?' · top: '+esc(top[0])+' ('+(+top[1])+')':''}</small>`;
   el.addEventListener('pointerdown',e=>startDrag(e,n,el));el.addEventListener('click',()=>select(n));
   world.appendChild(el);});
  apply();}

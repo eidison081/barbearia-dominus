@@ -36,7 +36,7 @@ class Db {
    $s=$p->prepare('INSERT INTO services VALUES(?,?,?,?,?)');
    foreach([[1,'Corte Dominus',45,40,'Degradê ou social, acabamento na navalha e finalização premium.'],[2,'Barba Ritual',35,30,'Toalha quente, navalha, óleo e balm Dominus.'],[3,'Combo Corte + Barba',70,70,'O ritual completo. Economize R$ 10.'],[4,'Pigmentação',55,50,'Cobertura natural de falhas.'],[5,'Sobrancelha',20,15,'Desenho e alinhamento.'],[6,'Corte Infantil',35,35,'Paciência e estilo para os pequenos.']] as $r)$s->execute($r);
    $b=$p->prepare('INSERT INTO barbers VALUES(?,?,?,?)');
-   foreach([[1,'Rafael \"Navalha\"','Degradê e freestyle',4.9],[2,'Thiago Santos','Barba ritual e social',4.8],[3,'Lucas Ferreira','Pigmentação e infantil',4.9]] as $r)$b->execute($r);
+   foreach([[1,'Rafael “Navalha”','Degradê e freestyle',4.9],[2,'Thiago Santos','Barba ritual e social',4.8],[3,'Lucas Ferreira','Pigmentação e infantil',4.9]] as $r)$b->execute($r);
    $pr=$p->prepare('INSERT INTO products VALUES(?,?,?,?,?,?)');
    foreach([[1,'Óleo de Barba Dominus 30ml',49.9,18,'Hidrata, perfuma e alinha os fios.','🧴'],[2,'Pomada Matte Dominus',39.9,3,'Fixação forte, efeito seco.','🫙'],[3,'Shampoo Mentolado 250ml',34.9,22,'Limpeza profunda e refrescância.','🧼'],[4,'Navalha Profissional Dominus',89.9,7,'Aço inox, cabo em madeira nobre.','🪒'],[5,'Kit Ritual Completo',149.9,5,'Óleo, balm, shampoo e pente de madeira.','🎁'],[6,'Balm Pós-Barba',44.9,0,'Calma a pele após a navalha.','✨']] as $r)$pr->execute($r);
    $c=$p->prepare('INSERT INTO clients(name,phone,barber_id,last_service,last_visit,birthday,credits,club,referral_code,tags) VALUES(?,?,?,?,?,?,?,?,?,?)');
@@ -66,6 +66,11 @@ class Db {
     [15,'jaca','Jaca (Franja Destacada)','Franja reta destacada na testa e laterais baixas. Estilo de rua premium.',45,40,'media','curto','moderno,curto','jaca.webp',69],
    ] as $r)$ct->execute($r);
   }
+  // F1: corrige nome com barras em banco já existente + tratamento "tu" consistente
+  $p->exec("UPDATE barbers SET name='Rafael “Navalha”' WHERE name LIKE 'Rafael%Navalha%'");
+  foreach([['você','tu'],['Você','Tu'],['seu jeito','teu jeito'],['Seu código','Teu código'],
+           ['seu último','teu último'],['com tu','contigo'],['Seu amigo','Teu amigo']] as [$a,$b]){
+   $p->prepare('UPDATE flow_nodes SET message=REPLACE(message,?,?)')->execute([$a,$b]); }
   self::seedExtras($p);
   if((int)$p->query('SELECT COUNT(*) FROM flow_nodes')->fetchColumn()===0) self::seedFlow($p);
  }
@@ -103,22 +108,22 @@ class Db {
  public static function seedFlow(PDO $p): void {
   $nodes=[
    ['inicio','gatilho','Início','',[],60,240],['boasvindas','mensagem','Boas-vindas','Fala, {nome}! Eu sou o Dom, da Barbearia Dominus. ✂️ Como posso te deixar no estilo hoje?',[],240,240],
-   ['menu','menu','Menu principal','Escolhe aí embaixo ou digita do seu jeito, tipo: "quero cortar sábado de manhã".',[['📅 Agendar horário','agendar'],['🛍️ Loja Dominus','loja'],['👑 Clube Dominus','clube'],['🎁 Indicar amigo','indicacao'],['⭐ Avaliar meu corte','avaliacao'],['🙋 Falar com humano','humano']],460,240],
+   ['menu','menu','Menu principal','Escolhe aí embaixo ou digita do teu jeito, tipo: "quero cortar sábado de manhã".',[['📅 Agendar horário','agendar'],['🛍️ Loja Dominus','loja'],['👑 Clube Dominus','clube'],['🎁 Indicar amigo','indicacao'],['⭐ Avaliar meu corte','avaliacao'],['🙋 Falar com humano','humano']],460,240],
    ['agendar','agendamento','Agendar: serviço','Qual serviço vai ser, {nome}?',[],700,80],
-   ['barbeiro','agendamento','Agendar: barbeiro','Com quem você quer cortar?',[],920,80],
+   ['barbeiro','agendamento','Agendar: barbeiro','Com quem tu quer cortar?',[],920,80],
    ['dia','agendamento','Agendar: dia','Qual dia fica melhor?',[],1140,80],
    ['horario','condicao','Agendar: horário','Horários livres de verdade para {barbeiro}:',[],1360,80],
    ['lotado','condicao','Horário lotado','Esse dia lotou, {nome}. Quer entrar na fila de espera? Te aviso se abrir vaga.',[['Entrar na fila','fila'],['Escolher outro dia','dia']],1360,300],
-   ['fila','mensagem','Fila de espera','Pronto! Você está na fila. Se abrir vaga, eu te chamo aqui. ⏳',[['Voltar ao menu','menu']],1140,300],
-   ['combo','pergunta','Combo sugerido','Só o corte? Por mais um pouquinho o Combo Corte + Barba sai com desconto e você sai outro homem. Topa?',[],920,300],
+   ['fila','mensagem','Fila de espera','Pronto! Tu tá na fila. Se abrir vaga, eu te chamo aqui. ⏳',[['Voltar ao menu','menu']],1140,300],
+   ['combo','pergunta','Combo sugerido','Só o corte? Por mais um pouquinho o Combo Corte + Barba sai com desconto e tu sai outro homem. Topa?',[],920,300],
    ['confirmar','agendamento','Confirmar agendamento','Confere comigo, {nome}: {servico} com {barbeiro}, {horario}. Posso fechar?',[],700,300],
-   ['confirmado','mensagem','Agendamento confirmado','Fechado, {nome}! ✅ {servico} com {barbeiro}, {horario}. Seu código é {codigo}. Chega 5 min antes que o café é por nossa conta. ☕',[['🛍️ Ver produtos','loja'],['Voltar ao menu','menu']],460,460],
-   ['loja','venda','Loja Dominus','Loja Dominus: produtos que a gente usa aqui na cadeira. O que você quer levar?',[],700,560],
+   ['confirmado','mensagem','Agendamento confirmado','Fechado, {nome}! ✅ {servico} com {barbeiro}, {horario}. Teu código é {codigo}. Chega 5 min antes que o café é por nossa conta. ☕',[['🛍️ Ver produtos','loja'],['Voltar ao menu','menu']],460,460],
+   ['loja','venda','Loja Dominus','Loja Dominus: produtos que a gente usa aqui na cadeira. O que tu quer levar?',[],700,560],
    ['pedido','venda','Pedido fechado','Pedido {codigo} fechado, {nome}! Total {total}. Retira aqui na barbearia ou a gente combina a entrega. 🎁',[['Voltar ao menu','menu']],920,560],
-   ['clube','pergunta','Clube Dominus','Clube Dominus: assinatura mensal com 4 cortes, barba com desconto e prioridade na agenda. Você tem {creditos} crédito(s). Quer assinar ou usar crédito?',[],460,700],
-   ['indicacao','mensagem','Indicação','Seu código de indicação é {codigo}. Seu amigo ganha desconto no primeiro corte e você ganha crédito. Compartilha aí! 🎁',[['Voltar ao menu','menu']],700,700],
-   ['avaliacao','pergunta','Avaliação','Como foi seu último corte, {nome}? Manda a nota:',[],920,700],
-   ['gerente','humano','Gerente acionado','Poxa, {nome}, desculpa por isso. Já chamei o gerente aqui na conversa e ele vai resolver com você. 🙏',[['Voltar ao menu','menu']],1140,700],
+   ['clube','pergunta','Clube Dominus','Clube Dominus: assinatura mensal com 4 cortes, barba com desconto e prioridade na agenda. Tu tem {creditos} crédito(s). Quer assinar ou usar crédito?',[],460,700],
+   ['indicacao','mensagem','Indicação','Teu código de indicação é {codigo}. Teu amigo ganha desconto no primeiro corte e tu ganha crédito. Compartilha aí! 🎁',[['Voltar ao menu','menu']],700,700],
+   ['avaliacao','pergunta','Avaliação','Como foi teu último corte, {nome}? Manda a nota:',[],920,700],
+   ['gerente','humano','Gerente acionado','Poxa, {nome}, desculpa por isso. Já chamei o gerente aqui na conversa e ele vai resolver contigo. 🙏',[['Voltar ao menu','menu']],1140,700],
    ['humano','humano','Falar com humano','Beleza, {nome}! Já avisei a equipe. Um humano continua daqui em instantes. 🙋',[['Voltar ao menu','menu']],240,460],
    ['promo','mensagem','Promoção do dia','🔥 Promo do dia: Combo Corte + Barba com preço especial hoje. Quer aproveitar?',[['Quero o combo','agendar'],['Agora não','menu']],240,80],
   ];

@@ -11,15 +11,16 @@ acende em dourado.
 ```bash
 php -S localhost:8091 -t public public/index.php
 # abra http://localhost:8091
-php tests/run.php   # 20 testes
+php tests/run.php   # suíte completa (fluxo, cortes, módulos, F1/F2)
 ```
 O banco SQLite é criado e populado automaticamente na primeira abertura.
 
 ## Rotas
 - `/` página · `/fluxo` abre direto no Dom · `/loja` loja com carrinho
 - `/cortes` catálogo de 15 cortes com foto, filtro/busca/ordenação e detalhe por corte
-- `/painel` painel do dono (sem senha, demonstração)
-- `/teia` editor visual do fluxo · `/teia?demo=1` teia acendendo o caminho
+- Painel do dono, Teia do fluxo e Modo TV ficam no rodapé em “Área de
+  demonstração (professor)” — fora do menu do cliente, sem senha
+- `/painel` · `/teia` (editor visual; `/teia?demo=1` acende o caminho) · `/tv`
 
 ## Roteiro de demonstração pro professor (3 minutos)
 1. (30s) Página: hero, serviços com preço, barbeiros, Clube e loja.
@@ -38,3 +39,11 @@ O banco SQLite é criado e populado automaticamente na primeira abertura.
 Suba o conteúdo de `barbearia-dominus-deploy.zip` em `htdocs/` (o `.htaccess` da
 raiz aponta para `public/`). Garanta permissão de escrita em `database/`.
 Troque o WhatsApp demonstrativo em `config.php`.
+
+## Segurança (F2, 18/12/2026)
+Demo aberta sem senha, mas com CSRF automático por sessão (token vai sozinho
+nas chamadas da página), headers de segurança, escapes anti-XSS, preço sempre
+do banco, checkout/agendamento em transação, fila pública sem telefone,
+upload de foto validado por conteúdo e `.htaccess` bloqueando arquivos de
+desenvolvimento/dados. JS continua inline porque a hospedagem gratuita
+retorna 403 para `.js` externo.

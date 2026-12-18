@@ -4,6 +4,13 @@ use PDO;
 /* Módulos Dominus Completo (17/12/2026): fila, clube, preço dinâmico,
    previsão, relatório e recomendação do Dom vendedor. */
 class Extras {
+ /* Código único com 6 dígitos (colisão praticamente nula + checagem no banco). */
+ public static function uniqueCode(PDO $p,string $prefix,string $table): string {
+  $table=in_array($table,['appointments','orders'],true)?$table:'orders';
+  for($i=0;$i<20;$i++){ $code=$prefix.random_int(100000,999999);
+   $q=$p->prepare("SELECT COUNT(*) FROM $table WHERE code=?"); $q->execute([$code]);
+   if((int)$q->fetchColumn()===0) return $code; }
+  return $prefix.strtoupper(bin2hex(random_bytes(4))); }
  public static function level(int $points): array {
   if($points>=500) return ['name'=>'Dominus','icon'=>'♛','points'=>$points,'next'=>null,'progress'=>100,
    'benefit'=>'Corte grátis no aniversário, prioridade máxima e 20% na loja'];
@@ -24,10 +31,10 @@ class Extras {
   return ['price'=>$base,'label'=>'','kind'=>'normal'];
  }
  public static function queue(PDO $p): array {
-  $rows=$p->query("SELECT q.*,b.name barber FROM queue_entries q LEFT JOIN barbers b ON b.id=q.barber_id
+  $rows=$p->query("SELECT q.id,q.name,q.barber_id,q.service,q.status,q.created_at,b.name barber FROM queue_entries q LEFT JOIN barbers b ON b.id=q.barber_id
    WHERE q.status IN('aguardando','chamado','na-cadeira') ORDER BY q.id")->fetchAll();
   foreach($rows as $i=>&$r){ $r['position']=$i+1; $r['eta_min']=$i*35;
-   $r['alert']=$i===1?'Falta 1 pra você! Prepara o estilo. ✂️':($i===0?'É a sua vez!':''); }
+   $r['alert']=$i===1?'Falta 1 pra ti! Prepara o estilo. ✂️':($i===0?'É a sua vez!':''); }
   return $rows;
  }
  public static function recommendProduct(PDO $p,?string $cutSlug): ?array {

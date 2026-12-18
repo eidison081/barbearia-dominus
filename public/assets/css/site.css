@@ -218,7 +218,6 @@ footer{border-top:3px solid var(--gold);padding:2rem 1.2rem 6.5rem;text-align:ce
  .barber-card:nth-of-type(2){margin-left:0}
  .mosaic-main img{height:420px}
  .teia-wrap{grid-template-columns:1fr}
- .top nav a{display:none}
  .hero{min-height:calc(100svh - 54px)}
  .hero-dom{bottom:auto;top:104px;width:82px;right:.4rem}
  .dom-tag{left:auto;right:88%;top:30%;font-size:.72rem;white-space:nowrap}
@@ -327,3 +326,16 @@ footer{border-top:3px solid var(--gold);padding:2rem 1.2rem 6.5rem;text-align:ce
 #sim-canvas{width:100%;max-width:440px;height:auto;border-radius:16px}
 #rev-chart{width:100%;height:auto;background:#171106;border-radius:16px}
 @media(max-width:760px){.tv-grid{grid-template-columns:1fr}.queue-row{flex-wrap:wrap}}
+
+/* F1: menu hambúrguer mobile (antes os links sumiam ≤900px) */
+#menu-toggle{display:none;background:transparent;border:2px solid var(--gold);color:var(--gold2);
+ font-size:1.35rem;line-height:1;min-width:48px;min-height:48px;border-radius:4px;cursor:pointer}
+.demo-links{font-size:.85rem}.demo-links a{color:var(--mut)}
+@media(max-width:900px){
+ #menu-toggle{display:block;margin-left:auto}
+ .top nav{display:none;position:absolute;top:100%;left:0;right:0;flex-direction:column;align-items:stretch;
+  gap:0;background:rgba(10,8,6,.98);border-bottom:3px solid var(--gold);padding:.6rem 1.2rem 1rem}
+ .top nav.open{display:flex}
+ .top nav a{padding:.85rem .2rem;border-bottom:1px solid var(--line);font-size:1.05rem}
+ .top nav .btn{margin-top:.8rem;width:100%}
+}
