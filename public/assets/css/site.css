@@ -268,12 +268,28 @@ footer{border-top:3px solid var(--gold);padding:2rem 1.2rem 6.5rem;text-align:ce
 .cut-facts{list-style:none;padding:0;display:flex;gap:.6rem;flex-wrap:wrap;margin:1.2rem 0}
 .cut-facts li{border:1px solid var(--line);background:var(--panel);padding:.55rem .8rem;font-weight:700}
 @media(max-width:900px){
- .cuts-strip{grid-template-columns:repeat(2,1fr);gap:.8rem}
- .cuts-grid{grid-template-columns:1fr}
+ .cuts-strip{grid-template-columns:repeat(2,1fr);gap:.7rem}
+ .cuts-grid{grid-template-columns:repeat(2,1fr);gap:.7rem}
+ .cut-card{padding:.45rem .45rem .8rem}
+ /* Foto menor dentro do card e na proporção original 9:16: afasta a
+    câmera, mostra o corte inteiro, o pescoço e o fundo da barbearia
+    em vez de preencher o card só com o rosto. */
+ .cut-card img{width:78%;margin-inline:auto;aspect-ratio:9/16;object-position:center 10%}
+ .cut-card img[src*="militar.webp"]{object-fit:contain;background:#120d07}
+ .cut-card h3{font-size:1.02rem}
+ .cut-card p{font-size:.82rem;line-height:1.35}
+ .cut-card .cta{gap:.4rem}
+ .cut-card .cta .btn{flex:1 1 100%;min-height:42px;padding:.55rem .4rem;font-size:.78rem}
+ .cut-card>.btn{width:100%;min-height:42px;padding:.55rem .4rem;font-size:.78rem}
  .cut-detail-grid{grid-template-columns:1fr;gap:1.4rem}
+ .cut-detail-photo{width:min(68vw,300px);margin-inline:auto}
+ .cut-detail-photo img{aspect-ratio:9/16;object-position:center 10%}
+ .cut-detail-photo img[src*="militar.webp"]{object-fit:contain;background:#120d07}
  .cuts-filter{display:grid;grid-template-columns:1fr}
  .cuts-filter .btn{width:100%}
- .cut-card .cta .btn{flex:1 1 42%}
+ .gallery-grid{grid-template-columns:repeat(2,1fr);gap:.7rem}
+ .gallery-card img{width:78%;height:auto;margin:.45rem auto 0;aspect-ratio:9/16;object-position:center 10%}
+ .gallery-card figcaption{padding:.6rem;font-size:.85rem;line-height:1.4}
 }
 .cuts-hero{background:linear-gradient(180deg,rgba(10,8,6,.5),rgba(10,8,6,.96)),url('/assets/img/cortes/degrade.webp') center 22%/cover}
 
