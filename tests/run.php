@@ -52,7 +52,10 @@ foreach(['09:00','10:00','11:00','13:00','14:00','15:00','16:00','17:00','18:00'
   ->execute(['DOM-9'.$i,'X',1,2,$date,$t,45,date('c')]);
 $r=$f->handle(['name'=>'E','step'=>'day','service_id'=>1,'service_name'=>'Corte','barber_id'=>2,'barber_name'=>'Thiago'],'','day:'.$date);
 ok(str_contains(implode(' ',$r['messages']),'lotou'),'condição lotado desvia pra fila');
-$r=$f->handle($r['state'],'','fila');ok((int)$p->query('SELECT COUNT(*) FROM waitlist')->fetchColumn()===1,'fila de espera persiste');
+$p->prepare("INSERT OR IGNORE INTO clients(name,phone,tags) VALUES('E','81966660001','')")->execute();
+$vrF=verifyState($f,'E','81966660001');
+$r=$f->handle(array_merge($vrF['state'],$r['state'],['step'=>'menu']),'','fila');
+ok((int)$p->query('SELECT COUNT(*) FROM waitlist')->fetchColumn()===1,'fila de espera persiste (telefone verificado)');
 
 // catálogo de cortes
 ok((int)$p->query('SELECT COUNT(*) FROM cuts')->fetchColumn()===15,'catálogo tem 15 cortes');
@@ -356,7 +359,9 @@ ok(str_contains($idx,'data-choice')&&str_contains($chat,'dataset.choice'),
 $dayL=date('Y-m-d',strtotime('+1 day')); if(date('w',strtotime($dayL))==='0')$dayL=date('Y-m-d',strtotime('+2 days'));
 $p->prepare("INSERT INTO appointments(code,client_name,phone,service_id,barber_id,date,time,price,created_at) VALUES('DOM-LEMBRETE1','Lembrado','81933332222',1,1,?,'10:00',45,?)")
  ->execute([$dayL,date('c')]);
-$r=$f->handle(['name'=>'Lembrado','phone'=>'81933332222','step'=>'menu'],
+$p->prepare("INSERT OR IGNORE INTO clients(name,phone,tags) VALUES('Lembrado','81933332222','')")->execute();
+$vrL=verifyState($f,'Lembrado','81933332222');
+$r=$f->handle(array_merge($vrL['state'],['step'=>'menu']),
  'tem como avisar quando estiver faltando pouco pra minha vaga?','');
 ok(str_contains(implode(' ',$r['messages']),'Posso sim')
  &&in_array('lembrete:30',array_column($r['options'],'value')),'lembrete: Dom confirma e pergunta antecedência');
@@ -370,7 +375,9 @@ ok((int)$p->query("SELECT COUNT(*) FROM notifications WHERE phone='81933332222' 
  'aviso do lembrete registrado');
 ok(Extras::dispatchReminders($p,$whenL-10*60)===0,'lembrete não dispara duas vezes');
 // preferência sem agendamento vale no próximo booking
-$r=$f->handle(['name'=>'PrefL','phone'=>'81922221111','step'=>'menu'],'','lembrete:60');
+$p->prepare("INSERT OR IGNORE INTO clients(name,phone,tags) VALUES('PrefL','81922221111','')")->execute();
+$vrP=verifyState($f,'PrefL','81922221111');
+$r=$f->handle(array_merge($vrP['state'],['step'=>'menu']),'','lembrete:60');
 ok(!empty($r['state']['reminder_minutes']),'preferência de lembrete guardada');
 $dayP=date('Y-m-d',strtotime('+4 days')); if(date('w',strtotime($dayP))==='0')$dayP=date('Y-m-d',strtotime('+5 days'));
 $r=$f->handle(array_merge($r['state'],['step'=>'confirm','service_id'=>1,'service_name'=>'Corte',
@@ -469,6 +476,89 @@ ok(str_contains(implode(' ',$r['messages']),'Promo relâmpago ativa'),'Teia: blo
 $p->prepare("DELETE FROM flow_nodes WHERE slug='promo-relampago' AND custom=1")->execute();
 $r=$f->handle(['name'=>'Ana','step'=>'menu'],'tem promo relampago dominus?','');
 ok(!str_contains(implode(' ',$r['messages']),'Promo relâmpago ativa'),'Teia: bloco excluído não executa mais');
+
+
+
+// ===== Hardening Flow 19/12: telefone verificado, gatilhos, preços, código =====
+// lembrete sem verificação não vaza próximo agendamento nem código, não grava
+$dayS=date('Y-m-d',strtotime('+3 days')); if(date('w',strtotime($dayS))==='0')$dayS=date('Y-m-d',strtotime('+4 days'));
+$p->prepare("INSERT OR IGNORE INTO clients(name,phone,tags) VALUES('Secreto','81912121212','')")->execute();
+$p->prepare("INSERT INTO appointments(code,client_name,phone,service_id,barber_id,date,time,price,created_at) VALUES('DOM-SECRETO1','Secreto','81912121212',1,1,?,'11:00',45,?)")
+ ->execute([$dayS,date('c')]);
+$r=$f->handle(['name'=>'Impostor','phone'=>'81912121212','step'=>'menu'],'','lembrete');
+ok(!str_contains(implode(' ',$r['messages']),'DOM-SECRETO1')
+ &&($r['state']['step']??'')==='verify_code','lembrete sem verificação não vaza código da vaga');
+$r=$f->handle(['name'=>'Impostor','phone'=>'81912121212','step'=>'menu'],'','lembrete:30');
+ok(!str_contains(implode(' ',$r['messages']),'DOM-SECRETO1')
+ &&(int)$p->query("SELECT COUNT(*) FROM reminders WHERE phone='81912121212'")->fetchColumn()===0,
+ 'lembrete:30 sem verificação não grava reminder nem vaza código');
+// fila sem verificação não grava
+$wlBefore=(int)$p->query('SELECT COUNT(*) FROM waitlist')->fetchColumn();
+$p->prepare("INSERT OR IGNORE INTO clients(name,phone,tags) VALUES('Filante','81915151515','')")->execute();
+$r=$f->handle(['name'=>'Impostor','phone'=>'81915151515','step'=>'menu','barber_id'=>1,'date'=>$dayS],'','fila');
+ok((int)$p->query('SELECT COUNT(*) FROM waitlist')->fetchColumn()===$wlBefore
+ &&($r['state']['step']??'')==='verify_code','fila sem verificação não grava waitlist');
+// agendamento sem verificação não altera clients (nem pontos, nem reminder forjado)
+$p->prepare("INSERT OR IGNORE INTO clients(name,phone,barber_id,last_service,last_visit,club_points,last_cut_slug,tags)
+ VALUES('Vitima','81913131313',3,'Barba Ritual','2020-01-01',7,'social','')")->execute();
+$slotV=null;
+for($i=1;$i<=20&&!$slotV;$i++){ $d=date('Y-m-d',strtotime("+$i days"));
+ if(date('w',strtotime($d))==='0')continue;
+ foreach(['09:00','10:00','11:00','13:00','14:00','15:00','16:00','17:00','18:00','19:00'] as $t)
+  if(!Extras::overlaps($p,1,$d,$t,40)){$slotV=[$d,$t];break;} }
+$stV=['name'=>'Impostor','phone'=>'81913131313','step'=>'confirm','service_id'=>1,
+ 'service_name'=>'Corte Dominus','barber_id'=>1,'barber_name'=>'Rafael',
+ 'date'=>$slotV[0],'time'=>$slotV[1],'reminder_minutes'=>30];
+$r=$f->handle($stV,'','confirm_yes');
+$cliV=$p->query("SELECT * FROM clients WHERE phone='81913131313'")->fetch();
+ok(str_contains(implode(' ',$r['messages']),'DOM-')
+ &&(int)$cliV['barber_id']===3&&$cliV['last_service']==='Barba Ritual'
+ &&$cliV['last_visit']==='2020-01-01'&&(int)$cliV['club_points']===7
+ &&$cliV['last_cut_slug']==='social'
+ &&(int)$p->query("SELECT COUNT(*) FROM reminders WHERE phone='81913131313'")->fetchColumn()===0,
+ 'agendamento sem verificação não altera clients nem pontos');
+// dois lembretes pro mesmo agendamento = um só pendente (DELETE com PARAM_INT)
+$vrL2=verifyState($f,'Lembrado','81933332222');
+$r=$f->handle(array_merge($vrL2['state'],['step'=>'menu']),'','lembrete:30');
+$r=$f->handle($r['state'],'','lembrete:60');
+$pend=$p->query("SELECT minutes_before FROM reminders WHERE phone='81933332222' AND status='pendente'")->fetchAll();
+ok(count($pend)===1&&(int)$pend[0]['minutes_before']===60,
+ 'dois lembretes do mesmo agendamento resultam em um só pendente');
+// gatilho curto ou dentro de outra palavra não captura; nativo vence personalizado
+$p->prepare("INSERT INTO flow_nodes(slug,type,title,message,options,x,y,keywords,custom) VALUES('gatilho-a','conversa','A','CAPTUROU-A',?,10,10,'a',1)")
+ ->execute([json_encode([['Menu','menu']])]);
+$r=$f->handle(['name'=>'Ana','step'=>'menu'],'a','');
+ok(!str_contains(implode(' ',$r['messages']),'CAPTUROU-A'),'palavra-gatilho "a" não captura mensagens');
+$r=$f->handle(['name'=>'Ana','step'=>'menu'],'que festanca boa','');
+ok(!str_contains(implode(' ',$r['messages']),'Festa na Dominus'),'gatilho só casa palavra inteira');
+$p->prepare("INSERT INTO flow_nodes(slug,type,title,message,options,x,y,keywords,custom) VALUES('gatilho-cancelar','conversa','C','CAPTUROU-CANCELAR',?,10,10,'cancelar',1)")
+ ->execute([json_encode([['Menu','menu']])]);
+$r=$f->handle(['name'=>'Ana','step'=>'menu'],'quero cancelar','');
+ok(!str_contains(implode(' ',$r['messages']),'CAPTUROU-CANCELAR')
+ &&($r['state']['step']??'')==='cancel_code','intenção nativa roda antes do bloco personalizado');
+$p->prepare("DELETE FROM flow_nodes WHERE slug IN('gatilho-a','gatilho-cancelar') AND custom=1")->execute();
+// preços do texto livre vêm da tabela services
+$p->prepare('UPDATE services SET price=47.50 WHERE id=1')->execute();
+$r=$f->handle(['name'=>'Ana','step'=>'menu'],'quanto custa?','');
+ok(str_contains(implode(' ',$r['messages']),'Corte Dominus R$ 47,50'),'preços do Dom lidos da tabela services');
+$p->prepare('UPDATE services SET price=45 WHERE id=1')->execute();
+// startVerify: reenvio dentro da validade não zera attempts; limite por hora
+$p->prepare("INSERT OR IGNORE INTO clients(name,phone,tags) VALUES('Codante','81914141414','')")->execute();
+$r=$f->handle(['name'=>'Codante','phone'=>'81914141414','step'=>'menu'],'','club_join');
+preg_match('/código (\d{6})/',implode(' ',$r['messages']),$mC);
+$wrong=str_pad((string)(((int)$mC[1]+1)%1000000),6,'0',STR_PAD_LEFT);
+$r=$f->handle($r['state'],$wrong,'');
+ok((int)$p->query("SELECT attempts FROM phone_verifications WHERE phone='81914141414'")->fetchColumn()===1,
+ 'tentativa errada conta attempts');
+$r=$f->handle(['name'=>'Codante','phone'=>'81914141414','step'=>'menu'],'','club_join');
+$vC=$p->query("SELECT attempts,code_requests FROM phone_verifications WHERE phone='81914141414'")->fetch();
+ok((int)$vC['attempts']===1&&(int)$vC['code_requests']===2,
+ 'reenviar código dentro da validade não zera attempts');
+for($i=0;$i<3;$i++) $r=$f->handle(['name'=>'Codante','phone'=>'81914141414','step'=>'menu'],'','club_join');
+$r=$f->handle(['name'=>'Codante','phone'=>'81914141414','step'=>'menu'],'','club_join');
+ok(str_contains(implode(' ',$r['messages']),'Muitos códigos')
+ &&(int)$p->query("SELECT code_requests FROM phone_verifications WHERE phone='81914141414'")->fetchColumn()===5,
+ 'pedidos de código limitados por telefone por hora');
 
 
 echo "\n$pass passaram, $fail falharam\n";exit($fail?1:0);

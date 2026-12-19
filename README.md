@@ -147,4 +147,17 @@ Suíte: `php tests/run.php` — 172 testes.
 5. Toca em **ENVIAR RESUMO PELO WHATSAPP**: o WhatsApp abre em nova aba com
    nome, serviço, corte, barbeiro, data, horário, valor e código já escritos.
    (Na demo o número é fictício; em produção, basta trocar em `config.php`.)
-Suíte: `php tests/run.php` — 184 testes.
+Suíte: `php tests/run.php` — 196 testes.
+
+### Hardening do fluxo (telefone verificado)
+O `state` da conversa vem do navegador, então toda ação que usa telefone —
+lembrete (`lembrete`/`lembrete:N`), fila de espera, Clube, indicação,
+cancelar/remarcar — exige `isVerified()`: sem verificação o Dom não revela
+próximo agendamento nem código, não grava lembrete/fila e não altera
+`clients` nem pontos (inclusive no `book()`: histórico e `club_points` só
+mudam com telefone verificado). Painel, Teia e fila ao vivo seguem sem senha
+(demo intencional). Blocos personalizados da Teia só disparam com
+palavra-gatilho de 4+ caracteres casando palavra inteira, e depois das
+intenções nativas. Preços citados pelo Dom vêm da tabela `services`.
+Reenviar código de verificação dentro da validade não zera as tentativas e
+há limite de 5 pedidos de código por telefone por hora.

@@ -42,7 +42,9 @@ class Db {
            ['referrals','status',"TEXT DEFAULT 'pendente'"],['referrals','from_phone','TEXT'],
            ['referrals','to_phone','TEXT'],['referrals','used_at','TEXT'],
            ['waitlist','status',"TEXT DEFAULT 'aguardando'"],['waitlist','notified_at','TEXT'],
-           ['waitlist','notified_message','TEXT']] as [$t,$c,$ty]){
+           ['waitlist','notified_message','TEXT'],
+           ['phone_verifications','code_requests','INTEGER DEFAULT 0'],
+           ['phone_verifications','code_window_start','INTEGER DEFAULT 0']] as [$t,$c,$ty]){
    $cols=array_column($p->query("PRAGMA table_info($t)")->fetchAll(),'name');
    if(!in_array($c,$cols)) $p->exec("ALTER TABLE $t ADD COLUMN $c $ty"); }
   /* Seed/normalização uma única vez (meta.seed_version). Banco já existente
