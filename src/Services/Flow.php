@@ -17,7 +17,7 @@ class Flow {
    if(!in_array('indicacao_usar',$vals)) $o[]=['label'=>'🎁 Tenho código de indicação','value'=>'indicacao_usar'];
    if(!in_array('cancelar_menu',$vals)) $o[]=['label'=>'🗓️ Cancelar/remarcar','value'=>'cancelar_menu'];
    if(!in_array('bebidas',$vals)) $o[]=['label'=>'🥤 Bebidas da casa','value'=>'bebidas'];
-   if(!in_array('acessibilidade',$vals)) $o[]=['label'=>'∞ Acessibilidade','value'=>'acessibilidade'];
+   if(!in_array('acessibilidade',$vals)) $o[]=['label'=>'🧩 Acessibilidade','value'=>'acessibilidade'];
    if(!in_array('lembrete',$vals)) $o[]=['label'=>'🔔 Lembrete da vaga','value'=>'lembrete']; }
   return $o; }
  function services(): array { return $this->p->query('SELECT * FROM services')->fetchAll(); }

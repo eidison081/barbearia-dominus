@@ -83,11 +83,10 @@ pelo Dom na hora:
 - **Bebidas da casa**: café, suco, água com e sem gás, energético, cappuccino
   e cerveja com e sem álcool — cardápio com preços (tabela `drinks`, 8 itens),
   pedido anotado pra visita com baixa de estoque; também na `/loja` e no painel.
-- **Acessibilidade ∞**: equipe com treinamento para atender crianças
+- **Acessibilidade 🧩**: equipe com treinamento para atender crianças
   neurodivergentes, atendimento no ritmo da criança e horário calmo.
-  Sinal próprio da casa (`public/assets/img/sinal-neurodivergente.svg`):
-  placa preta com borda dourada dupla, coroa Dominus inclinada no topo e
-  infinito dourado no centro — no selo do hero, em tamanho grande na seção
+  Laço de quebra-cabeça colorido (`public/assets/img/laco-neurodivergente.webp`,
+  fundo transparente) — no selo do hero, em tamanho grande na seção
   própria e no rodapé; botões abrem o Dom já no assunto (`data-choice`).
 - **Lembrete da vaga**: cliente pede, Dom confirma ("pode deixar comigo"),
   escolhe antecedência (30 min/1h/2h), registro na tabela `reminders`

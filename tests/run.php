@@ -328,13 +328,16 @@ ok(str_contains(implode(' ',$r['messages']),'sem medo')
  &&str_contains(implode(' ',$r['messages']),'ritmo')||str_contains(implode(' ',$r['messages']),'confortável'),
  'criança neuro: atendimento no ritmo dela');
 ok(str_contains($idx,'access-badge')&&str_contains($idx,'neurodivergentes')
- &&str_contains($lay2,'foot-access'),'símbolo ♾️ de acessibilidade no site');
-$sign=@file_get_contents(__DIR__.'/../public/assets/img/sinal-neurodivergente.svg');
-ok($sign!==false&&str_contains($sign,'#0a0806')&&str_contains($sign,'#f3c94f')
- &&substr_count($idx,'sinal-neurodivergente.svg')>=2
- &&str_contains($lay2,'sinal-neurodivergente.svg')
- &&str_contains($idx,'access-sign-big'),
- 'sinal neurodivergente Dominus: placa preta, coroa e infinito dourados no hero, seção e rodapé');
+ &&str_contains($lay2,'foot-access'),'laço 🧩 de acessibilidade no site');
+$signPath=__DIR__.'/../public/assets/img/laco-neurodivergente.webp';
+$sign=@file_get_contents($signPath); $signInfo=@getimagesize($signPath);
+ok($sign!==false&&str_starts_with($sign,'RIFF')&&str_contains(substr($sign,0,16),'WEBP')
+ &&$signInfo!==false&&$signInfo[0]===640&&$signInfo[1]===992
+ &&substr_count($idx,'laco-neurodivergente.webp')>=2
+ &&str_contains($lay2,'laco-neurodivergente.webp')
+ &&str_contains($idx,'access-sign-big')
+ &&!str_contains($idx,'sinal-neurodivergente.svg')&&!str_contains($lay2,'sinal-neurodivergente.svg'),
+ 'laço quebra-cabeça neurodivergente WebP no hero, seção e rodapé, sem o sinal infinito');
 ok(str_contains($idx,'data-choice')&&str_contains($chat,'dataset.choice'),
  'botões do site abrem o Dom já no assunto');
 // lembrete: pede, confirma, persiste, dispara quando vence
@@ -374,7 +377,7 @@ $p->prepare("UPDATE flow_nodes SET message='Bebida editada na teia, {nome}!' WHE
 Db::migrate($p);
 $r=$f->handle(['name'=>'Zé','step'=>'menu'],'tem bebida?','');
 ok(str_contains(implode(' ',$r['messages']),'Bebida editada na teia'),'bloco novo obedece edição da teia');
-ok($p->query("SELECT value FROM meta WHERE key='seed_version'")->fetchColumn()==='3','migração v3 registrada');
+ok($p->query("SELECT value FROM meta WHERE key='seed_version'")->fetchColumn()==='4','migração v4 registrada');
 ok(str_contains($idx,'/api/lembretes/disparar')&&str_contains($idx,'Lembretes da vaga'),
  'painel mostra e dispara lembretes');
 

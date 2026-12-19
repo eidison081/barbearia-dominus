@@ -307,7 +307,7 @@ if($uri==='/'||$uri==='/fluxo'){ head('Início'); ?>
   <div class="cta"><button class="btn gold big" data-open-flow>💈 Agendar com o Dom</button>
   <a class="btn ghost big" href="/loja">Loja Dominus</a>
   <a class="btn ghost big" href="https://wa.me/<?=$e($cfg['whatsapp'])?>?text=Ol%C3%A1!%20Quero%20agendar%20na%20Dominus" target="_blank" rel="noopener">WhatsApp</a></div>
-  <p class="access-badge"><img class="access-sign access-sign-sm" src="/assets/img/sinal-neurodivergente.svg" width="240" height="176" alt="Sinal Dominus: coroa e infinito dourados em placa preta, atendimento a crianças neurodivergentes"> <span>Atendemos crianças neurodivergentes · equipe treinada · horário calmo</span></p>
+  <p class="access-badge"><img class="access-sign access-sign-sm" src="/assets/img/laco-neurodivergente.webp" width="640" height="992" alt="Laço de quebra-cabeça colorido, símbolo de atendimento a crianças neurodivergentes"> <span>Atendemos crianças neurodivergentes · equipe treinada · horário calmo</span></p>
  </div>
  <div class="hero-stats"><div><b>15</b><span>cortes no catálogo</span></div><div><b>3</b><span>barbeiros mestres</span></div><div><b>1 min</b><span>pra agendar no papo</span></div><div><b>Clube</b><span>4 cortes / mês</span></div></div>
 </section>
@@ -340,9 +340,9 @@ if($uri==='/'||$uri==='/fluxo'){ head('Início'); ?>
   <blockquote class="quote tilt-l">“Clube Dominus vale cada centavo, nunca fico sem horário.”<cite>— Rafael T. ⭐⭐⭐⭐⭐ <small>(depoimento demonstrativo)</small></cite></blockquote>
   </div></div></section>
 
-<section class="band access-band" id="acessibilidade"><span class="ghost-num light" aria-hidden="true">∞</span>
+<section class="band access-band" id="acessibilidade"><span class="ghost-num light" aria-hidden="true">🧩</span>
  <div class="wrap access-grid">
-  <figure class="access-sign-wrap"><img class="access-sign access-sign-big" src="/assets/img/sinal-neurodivergente.svg" width="240" height="176" loading="lazy" decoding="async" alt="Sinal Dominus de atendimento a crianças neurodivergentes: placa preta com coroa e símbolo do infinito dourados"><figcaption>Atendimento<br>neurodivergente</figcaption></figure>
+  <figure class="access-sign-wrap"><img class="access-sign access-sign-big" src="/assets/img/laco-neurodivergente.webp" width="640" height="992" loading="lazy" decoding="async" alt="Laço de quebra-cabeça colorido, símbolo de atendimento a crianças neurodivergentes"><figcaption>Atendimento<br>neurodivergente</figcaption></figure>
   <div><p class="eyebrow">Acessibilidade · todo mundo bem-vindo</p><h2 class="display">Corte no ritmo <em>da criança</em></h2>
    <p>Nossa equipe tem <strong>treinamento para atender crianças neurodivergentes</strong> e clientes com
    necessidades sensoriais: conversa antes, ferramentas mostradas sem pressa, pausa quando precisar
@@ -624,7 +624,7 @@ $notifs=$p->query('SELECT * FROM notifications ORDER BY id DESC LIMIT 8')->fetch
 </section><?php foot($cfg); exit; }
 if($uri==='/teia'){ head('Teia do fluxo'); ?>
 <section class="teia-head"><h2>Teia <em>do fluxo</em> 🕸️</h2>
-<p>Uma verdadeira teia de aranha: <strong><?=count($p->query('SELECT slug FROM flow_nodes')->fetchAll())?> blocos</strong> ligados — saudação, agendamento, catálogo, bebidas, acessibilidade ∞, lembrete da vaga, clube, loja e papo do dia a dia. Arrasta os blocos, clica pra editar a mensagem do Dom e salva: o fluxo real obedece na hora. Testa na conversa do Dom e vê o caminho <strong>acender em dourado</strong>.</p>
+<p>Uma verdadeira teia de aranha: <strong><?=count($p->query('SELECT slug FROM flow_nodes')->fetchAll())?> blocos</strong> ligados — saudação, agendamento, catálogo, bebidas, acessibilidade 🧩, lembrete da vaga, clube, loja e papo do dia a dia. Arrasta os blocos, clica pra editar a mensagem do Dom e salva: o fluxo real obedece na hora. Testa na conversa do Dom e vê o caminho <strong>acender em dourado</strong>.</p>
 <div class="teia-tools"><button class="btn" id="zoom-in">Zoom +</button><button class="btn" id="zoom-out">Zoom −</button>
 <input id="search" placeholder="🔎 Buscar bloco" aria-label="Buscar bloco">
 <select id="versions" aria-label="Versões"></select><button class="btn" id="restore">Restaurar versão</button>

@@ -358,16 +358,16 @@ footer{border-top:3px solid var(--gold);padding:2rem 1.2rem 6.5rem;text-align:ce
 /* Teia grande 19/12/2026: acessibilidade, bebidas e tipos de bloco */
 .access-badge{display:inline-flex;gap:.7rem;align-items:center;margin-top:1.1rem;padding:.45rem 1.1rem .45rem .55rem;border:1px solid var(--gold);border-radius:999px;color:var(--gold2);font-family:Oswald,sans-serif;letter-spacing:.06em;text-transform:uppercase;font-size:.82rem;background:rgba(10,8,6,.72);text-align:left}
 .access-sign{display:block;height:auto;flex:none;filter:drop-shadow(0 6px 16px rgba(0,0,0,.55))}
-.access-sign-sm{width:58px}
+.access-sign-sm{width:34px}
 .access-band{background:radial-gradient(800px 420px at 15% 30%,rgba(212,167,44,.14),transparent),#0d0a06}
 .access-grid{display:grid;grid-template-columns:280px 1fr;gap:2.4rem;align-items:center}
 .access-sign-wrap{margin:0;text-align:center}
-.access-sign-big{width:min(280px,78vw);margin:auto;filter:drop-shadow(0 14px 34px rgba(212,167,44,.28))}
+.access-sign-big{width:min(220px,62vw);margin:auto;filter:drop-shadow(0 14px 34px rgba(212,167,44,.28))}
 .access-sign-wrap figcaption{margin-top:.9rem;font-family:Oswald,sans-serif;font-weight:600;letter-spacing:.28em;text-transform:uppercase;color:var(--gold2);font-size:.85rem;line-height:1.5}
 .access-grid p{color:var(--mut);max-width:62ch}
 .access-grid p strong{color:#fff}
 .foot-access{color:var(--gold2);display:flex;gap:.8rem;align-items:center;justify-content:center;flex-wrap:wrap}
-.access-sign-foot{width:64px}
+.access-sign-foot{width:38px}
 .foot-access-btn{background:none;border:0;color:inherit;text-decoration:underline;cursor:pointer;font:inherit;padding:0}
 .drinks-title{margin-top:2.6rem;font-family:Oswald,sans-serif;text-transform:uppercase;letter-spacing:.05em}
 .node[data-type="conversa"]{border-color:#7a5c22}
@@ -377,4 +377,4 @@ footer{border-top:3px solid var(--gold);padding:2rem 1.2rem 6.5rem;text-align:ce
 .node[data-type="pergunta"]{border-color:#5c4a8a}
 .node[data-type="pergunta"] .tp{color:#b7a6e8}
 .edge{opacity:.38}
-@media(max-width:760px){.access-grid{grid-template-columns:1fr;gap:1.4rem}.access-sign-big{width:min(230px,72vw)}.access-badge{font-size:.72rem;max-width:94vw}.access-sign-sm{width:48px}.foot-access{text-align:center}}
+@media(max-width:760px){.access-grid{grid-template-columns:1fr;gap:1.4rem}.access-sign-big{width:min(190px,58vw)}.access-badge{font-size:.72rem;max-width:94vw}.access-sign-sm{width:30px}.foot-access{text-align:center}}
