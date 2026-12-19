@@ -85,8 +85,10 @@ pelo Dom na hora:
   pedido anotado pra visita com baixa de estoque; também na `/loja` e no painel.
 - **Acessibilidade ∞**: equipe com treinamento para atender crianças
   neurodivergentes, atendimento no ritmo da criança e horário calmo.
-  Símbolo ∞ no hero, seção própria na página e rodapé; botões abrem o Dom
-  já no assunto (`data-choice`).
+  Sinal próprio da casa (`public/assets/img/sinal-neurodivergente.svg`):
+  placa preta com borda dourada dupla, coroa Dominus inclinada no topo e
+  infinito dourado no centro — no selo do hero, em tamanho grande na seção
+  própria e no rodapé; botões abrem o Dom já no assunto (`data-choice`).
 - **Lembrete da vaga**: cliente pede, Dom confirma ("pode deixar comigo"),
   escolhe antecedência (30 min/1h/2h), registro na tabela `reminders`
   ligado ao agendamento (ou preferência que liga sozinha no próximo booking).

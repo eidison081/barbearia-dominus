@@ -329,6 +329,12 @@ ok(str_contains(implode(' ',$r['messages']),'sem medo')
  'criança neuro: atendimento no ritmo dela');
 ok(str_contains($idx,'access-badge')&&str_contains($idx,'neurodivergentes')
  &&str_contains($lay2,'foot-access'),'símbolo ♾️ de acessibilidade no site');
+$sign=@file_get_contents(__DIR__.'/../public/assets/img/sinal-neurodivergente.svg');
+ok($sign!==false&&str_contains($sign,'#0a0806')&&str_contains($sign,'#f3c94f')
+ &&substr_count($idx,'sinal-neurodivergente.svg')>=2
+ &&str_contains($lay2,'sinal-neurodivergente.svg')
+ &&str_contains($idx,'access-sign-big'),
+ 'sinal neurodivergente Dominus: placa preta, coroa e infinito dourados no hero, seção e rodapé');
 ok(str_contains($idx,'data-choice')&&str_contains($chat,'dataset.choice'),
  'botões do site abrem o Dom já no assunto');
 // lembrete: pede, confirma, persiste, dispara quando vence
