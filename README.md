@@ -1,6 +1,9 @@
 # Barbearia Dominus — Página + Fluxo WhatsApp
 
 Projeto PHP (MVC próprio, PDO/SQLite, pt-BR), demonstração aberta sem senha.
+
+**Site publicado:** https://barbearia-dominus.infinityfree.io/
+**Repositório:** https://github.com/eidison081/barbearia-dominus
 Mascote **Dom** (estilo BuddyPoke) atende no fluxo com cara de WhatsApp, opções em
 botões, texto livre, memória do cliente, agendamento real, loja, Clube Dominus,
 indicação, avaliação e fila de espera. Painel do dono e **teia do fluxo** visual:
