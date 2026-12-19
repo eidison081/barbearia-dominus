@@ -96,4 +96,4 @@ pelo Dom na hora:
   ele aparece quando o cliente volta pelo telefone; em produção, WhatsApp/SMS.
 - Papo do dia a dia: pagamento/Pix, estacionamento, Wi-Fi, acompanhante,
   atraso, primeira vez, alergia, corte infantil e fila ao vivo.
-Suíte: `php tests/run.php` — 157 testes.
+Suíte: `php tests/run.php` — 160 testes.

@@ -110,6 +110,21 @@ class Db {
     foreach(['title','message','options'] as $col)
      $p->prepare("UPDATE flow_nodes SET $col=REPLACE($col,?,?)")->execute([$a,$b]); }
    $p->prepare("INSERT OR REPLACE INTO meta(key,value) VALUES('seed_version','4')")->execute(); }
+  /* Laço maior + Dom anuncia (19/12/2026): migração v5 — saudação e
+     boas-vindas passam a falar do atendimento neurodivergente. Só troca
+     os textos-padrão antigos; edição feita na Teia é preservada. */
+  if((int)($seedVer?:0)<5){
+   $p->prepare("UPDATE flow_nodes SET message=? WHERE slug='saudacao' AND message=?")
+     ->execute(["E aí, {nome}, beleza? 👋 Como é que eu posso te ajudar hoje? Ah, e aqui a gente atende crianças neurodivergentes 🧩 — equipe treinada, no ritmo da criança e com horário calmo.","E aí, {nome}, beleza? 👋 Como é que eu posso te ajudar hoje?"]);
+   $p->prepare("UPDATE flow_nodes SET message=? WHERE slug='boasvindas' AND message=?")
+     ->execute(["Fala, {nome}! Eu sou o Dom, da Barbearia Dominus. ✂️ Como posso te deixar no estilo hoje? Aqui todo mundo é bem-vindo: atendemos crianças neurodivergentes 🧩, com equipe treinada, no ritmo da criança e horário calmo.","Fala, {nome}! Eu sou o Dom, da Barbearia Dominus. ✂️ Como posso te deixar no estilo hoje?"]);
+   $row=$p->query("SELECT options FROM flow_nodes WHERE slug='saudacao'")->fetchColumn();
+   $opts=json_decode((string)$row,true)?:[];
+   if(!in_array('acessibilidade',array_column($opts,1),true)){
+    array_splice($opts,max(0,count($opts)-1),0,[['🧩 Atendimento neurodivergente','acessibilidade']]);
+    $p->prepare("UPDATE flow_nodes SET options=? WHERE slug='saudacao'")
+      ->execute([json_encode($opts,JSON_UNESCAPED_UNICODE)]); }
+   $p->prepare("INSERT OR REPLACE INTO meta(key,value) VALUES('seed_version','5')")->execute(); }
  }
  public static function seedTeiaGrande(PDO $p): void {
   if((int)$p->query('SELECT COUNT(*) FROM drinks')->fetchColumn()===0){
@@ -125,7 +140,7 @@ class Db {
     [8,'Cerveja sem álcool',9.9,18,'O sabor da cerveja, zero álcool.','🍻','frio'],
    ] as $r)$d->execute($r); }
   $nodes=[
-   ['saudacao','conversa','Saudação','E aí, {nome}, beleza? 👋 Como é que eu posso te ajudar hoje?',[['📅 Agendar horário','agendar'],['✂️ Catálogo de cortes','cortes'],['🥤 Bebidas da casa','bebidas'],['Ver menu','menu']],60,860],
+   ['saudacao','conversa','Saudação','E aí, {nome}, beleza? 👋 Como é que eu posso te ajudar hoje? Ah, e aqui a gente atende crianças neurodivergentes 🧩 — equipe treinada, no ritmo da criança e com horário calmo.',[['📅 Agendar horário','agendar'],['✂️ Catálogo de cortes','cortes'],['🥤 Bebidas da casa','bebidas'],['🧩 Atendimento neurodivergente','acessibilidade'],['Ver menu','menu']],60,860],
    ['horarios-livres','pergunta','Tem horário?','Temos sim, {nome}! Quer que eu te mande o catálogo de cortes ou já escolhe o serviço que eu mostro os horários livres de verdade?',[['✂️ Manda o catálogo','cortes'],['📅 Agendar direto','agendar'],['🤔 Quiz do corte','quiz'],['Ver menu','menu']],300,860],
    ['catalogo-oferta','mensagem','Oferta do catálogo','Te mando o catálogo completinho, {nome}: 15 cortes com foto, preço e tempo. Escolhe um que eu já agendo com ele. ✂️',[['✂️ Ver os 15 cortes','cortes'],['🤔 Não sei, faz o quiz','quiz'],['Ver menu','menu']],540,860],
    ['bebidas','pergunta','Bebidas da casa','Temos sim, {nome}! ☕ Café, suco, água com e sem gás, energético, cappuccino e cerveja com e sem álcool. Quer que eu te mande o cardápio com os preços?',[['🥤 Manda o cardápio','bebidas_cardapio'],['📅 Agendar horário','agendar'],['Ver menu','menu']],780,860],
@@ -182,7 +197,7 @@ class Db {
  }
  public static function seedFlow(PDO $p): void {
   $nodes=[
-   ['inicio','gatilho','Início','',[],60,240],['boasvindas','mensagem','Boas-vindas','Fala, {nome}! Eu sou o Dom, da Barbearia Dominus. ✂️ Como posso te deixar no estilo hoje?',[],240,240],
+   ['inicio','gatilho','Início','',[],60,240],['boasvindas','mensagem','Boas-vindas','Fala, {nome}! Eu sou o Dom, da Barbearia Dominus. ✂️ Como posso te deixar no estilo hoje? Aqui todo mundo é bem-vindo: atendemos crianças neurodivergentes 🧩, com equipe treinada, no ritmo da criança e horário calmo.',[],240,240],
    ['menu','menu','Menu principal','Escolhe aí embaixo ou digita do teu jeito, tipo: "quero cortar sábado de manhã".',[['📅 Agendar horário','agendar'],['🛍️ Loja Dominus','loja'],['👑 Clube Dominus','clube'],['🎁 Indicar amigo','indicacao'],['🎁 Tenho código de indicação','indicacao_usar'],['🗓️ Cancelar/remarcar','cancelar_menu'],['⭐ Avaliar meu corte','avaliacao'],['🥤 Bebidas da casa','bebidas'],['🧩 Acessibilidade','acessibilidade'],['🔔 Lembrete da vaga','lembrete'],['🙋 Falar com humano','humano']],460,240],
    ['agendar','agendamento','Agendar: serviço','Qual serviço vai ser, {nome}?',[],700,80],
    ['barbeiro','agendamento','Agendar: barbeiro','Com quem tu quer cortar?',[],920,80],

@@ -301,8 +301,10 @@ $menuVals=array_column($f->opts('menu'),'value');
 ok(in_array('bebidas',$menuVals)&&in_array('acessibilidade',$menuVals)&&in_array('lembrete',$menuVals),
  'menu tem bebidas, acessibilidade e lembrete');
 $r=$f->handle(['name'=>'Eidison','phone'=>'81988887777','step'=>'menu'],'oi','');
-ok(str_contains($r['messages'][0],'beleza')&&str_contains($r['messages'][0],'posso te ajudar'),
- 'Dom responde saudação: e aí, beleza?');
+ok(str_contains($r['messages'][0],'beleza')&&str_contains($r['messages'][0],'posso te ajudar')
+ &&str_contains($r['messages'][0],'neurodivergentes')&&str_contains($r['messages'][0],'horário calmo')
+ &&in_array('acessibilidade',array_column($r['options'],'value')),
+ 'Dom responde saudação e anuncia atendimento neurodivergente');
 $r=$f->handle(['name'=>'Eidison','step'=>'menu'],'você tem horário disponível?','');
 ok(str_contains(implode(' ',$r['messages']),'Temos sim')
  &&str_contains(implode(' ',$r['messages']),'catálogo'),'tem horário? oferece catálogo');
@@ -338,6 +340,14 @@ ok($sign!==false&&str_starts_with($sign,'RIFF')&&str_contains(substr($sign,0,16)
  &&str_contains($idx,'access-sign-big')
  &&!str_contains($idx,'sinal-neurodivergente.svg')&&!str_contains($lay2,'sinal-neurodivergente.svg'),
  'laço quebra-cabeça neurodivergente WebP no hero, seção e rodapé, sem o sinal infinito');
+$css=file_get_contents(__DIR__.'/../public/assets/css/site.css');
+ok(str_contains($css,'.access-sign-sm{width:46px}')&&str_contains($css,'min(270px,70vw)')
+ &&str_contains($css,'.access-sign-foot{width:52px}')&&str_contains($css,'.access-sign-sm{width:40px}')
+ &&str_contains($css,'min(235px,66vw)'),'laço maior no hero, seção e rodapé (desktop e mobile)');
+$dbSrc=file_get_contents(__DIR__.'/../src/Models/Db.php');
+ok(str_contains($dbSrc,'atendemos crianças neurodivergentes')
+ &&str_contains($dbSrc,"'seed_version','5'"),
+ 'boas-vindas do Dom anunciam atendimento neurodivergente (seed+migração v5)');
 ok(str_contains($idx,'data-choice')&&str_contains($chat,'dataset.choice'),
  'botões do site abrem o Dom já no assunto');
 // lembrete: pede, confirma, persiste, dispara quando vence
@@ -377,7 +387,7 @@ $p->prepare("UPDATE flow_nodes SET message='Bebida editada na teia, {nome}!' WHE
 Db::migrate($p);
 $r=$f->handle(['name'=>'Zé','step'=>'menu'],'tem bebida?','');
 ok(str_contains(implode(' ',$r['messages']),'Bebida editada na teia'),'bloco novo obedece edição da teia');
-ok($p->query("SELECT value FROM meta WHERE key='seed_version'")->fetchColumn()==='4','migração v4 registrada');
+ok($p->query("SELECT value FROM meta WHERE key='seed_version'")->fetchColumn()==='5','migração v5 registrada');
 ok(str_contains($idx,'/api/lembretes/disparar')&&str_contains($idx,'Lembretes da vaga'),
  'painel mostra e dispara lembretes');
 
