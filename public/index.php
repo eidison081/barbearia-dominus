@@ -383,7 +383,7 @@ if($uri==='/'||$uri==='/fluxo'){ head('Início'); ?>
  <button class="hero-dom" data-open-flow aria-label="Conversar com o Dom, mascote da Dominus">
   <img src="/assets/img/dom-acenar-livre.webp" width="360" height="405" fetchpriority="high" decoding="async" alt="Dom, mascote da Dominus acenando">
   <span class="dom-bubble">Fala comigo<small>agenda, loja e clube no papo</small></span></button>
- <p class="access-badge access-badge-hero"><img class="access-sign access-sign-sm" src="/assets/img/laco-neurodivergente.webp" width="640" height="992" alt="Laço de quebra-cabeça colorido, símbolo de atendimento a crianças neurodivergentes"> <span><strong>Atendemos crianças neurodivergentes</strong><small>Equipe treinada · horário calmo</small></span></p>
+ <p class="access-badge access-badge-hero"><img class="access-sign access-sign-sm" src="/assets/img/laco-neurodivergente.webp" width="640" height="992" alt="Laço de quebra-cabeça colorido, símbolo de atendimento a crianças neurodivergentes"> <span><strong>Atendemos crianças neurodivergentes</strong><small>Equipe treinada · atendimento exclusivo</small></span></p>
  <div class="hero-in">
   <p class="kicker"><span></span>Barbearia premium · Seg a Sáb 9h–20h<span></span></p>
   <h1>DOMINUS</h1>
@@ -415,7 +415,7 @@ if($uri==='/'||$uri==='/fluxo'){ head('Início'); ?>
 
 <section class="band barbers-band"><span class="ghost-num light" aria-hidden="true">02</span>
  <div class="wrap mosaic">
-  <figure class="mosaic-main"><img src="/assets/img/barbeiro.webp" width="1200" height="675" loading="lazy" decoding="async" alt="Barbeiro da Dominus trabalhando"><figcaption>Na cadeira, sem pressa. No papo, sem espera.</figcaption></figure>
+  <figure class="mosaic-main"><img src="/assets/img/barbeiro.webp?v=marca-d" width="1200" height="675" loading="lazy" decoding="async" alt="Barbeiro da Dominus trabalhando, com o D dourado de coroa no avental e na capa do cliente"><figcaption>Na cadeira, sem pressa. No papo, sem espera.</figcaption></figure>
   <div class="mosaic-side"><p class="eyebrow">Quem comanda a navalha</p><h2 class="display">Barbeiros <em>mestres</em></h2>
   <?php foreach($barbers as $n=>$b):?><article class="barber-card tilt-<?=$n%2?'r':'l'?>"><span class="bc-num">0<?=$n+1?></span>
    <div><h3><?=htmlspecialchars($b['name'])?></h3><p><?=htmlspecialchars($b['specialty'])?></p></div><span class="bc-rate">⭐ <?=$e($b['rating'])?></span></article><?php endforeach;?>
