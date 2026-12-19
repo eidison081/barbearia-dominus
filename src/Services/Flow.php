@@ -209,17 +209,40 @@ class Flow {
    .' às '.$appt['time'].'. Pra qual dia tu quer remarcar?'],$opts,$st,'apontar'); }
 
 
+ /* Nome de verdade, não frase: 1–3 palavras só de letras (aceita "meu nome é
+    X", "pode me chamar de X"). Frase/pedido ("me indique o melhor corte")
+    retorna null e cai nas intenções, em vez de virar o nome do cliente. */
+ private function extractName(string $input): ?string {
+  $t=trim((string)preg_replace('/\s+/',' ',$input));
+  $t=(string)preg_replace('/^(meu nome (é|e)|me chamo|sou (o|a)?|pode me chamar de|me chama de|chama de)\s+/iu','',$t);
+  $t=trim($t," .!");
+  if($t===''||mb_strlen($t)>30||preg_match('/[0-9?!.,;:\/\\\\@#]/',$t)) return null;
+  $words=explode(' ',$t);
+  if(count($words)>3) return null;
+  $blocked=['me','indique','indica','indicar','melhor','corte','cortar','quero','agendar',
+   'marcar','reservar','horario','barba','loja','clube','preco','quanto','qual','recomenda',
+   'recomende','ajuda','oi','ola','bom','dia','boa','tarde','noite','obrigado','valeu',
+   'cancelar','remarcar','fila','bebida','pix','pagamento','onde','quando','como','posso',
+   'devo','chamar','voce','tu','nome','sim','nao','hoje','amanha','sabado','cabelo','estilo'];
+  foreach($words as $i=>$w){
+   if(!preg_match("/^\\p{L}[\\p{L}'-]*$/u",$w)) return null;
+   if(mb_strlen($w)<2&&!($w==='e'&&$i>0)) return null;
+   if(in_array(self::normalizeText($w),$blocked,true)) return null;
+  }
+  return mb_convert_case(mb_strtolower($t),MB_CASE_TITLE,'UTF-8');
+ }
+
  public function handle(array $st,string $input,string $choice): array {
   $msgs=[];$options=[];$pose='acenar';$step=$st['step']??'start';
   $txt=mb_strtolower(trim($input)); $ntxt=self::normalizeText($input);
   // texto livre inteligente
-  if($input!=='' && !in_array($step,['phone','verify_code','verify_phone_input','rating_comment','referral_code','reschedule_code','cancel_code'],true) && !($step==='name' && !str_contains($input,'?') && mb_strlen(trim($input))<=30)){
+  if($input!=='' && !in_array($step,['phone','verify_code','verify_phone_input','rating_comment','referral_code','reschedule_code','cancel_code'],true) && !($step==='name' && $this->extractName($input)!==null)){
 
    // conversa solta: intenções nativas primeiro; bloco personalizado da Teia
    // só responde o que o Dom não reconhece (não sequestra agendar/cancelar/etc.)
    $menuOpts=$this->opts('menu');
    if(preg_match('/qual (é |e )?seu nome|como você se chama|como vc se chama|quem é você|quem e voce|seu nome/',$txt)){
-     $msgs[]='Eu sou o Dom! 💈 Mascote e atendente da Barbearia Dominus. E tu, como se chama?';
+     $msgs[]='Eu sou o Dom! 💈 Mascote e atendente da Barbearia Dominus. E como posso te chamar?';
      if(empty($st['name'])){ $st['step']='name'; return $this->out($msgs,[],$st,'acenar'); }
      return $this->out($msgs,$menuOpts,$st,'acenar'); }
    // teia grande: bebidas, acessibilidade, lembrete e papo do dia a dia
@@ -231,7 +254,7 @@ class Flow {
      return $this->choice($st,'lembrete','menu'); }
    if(preg_match('/^(oi|ola|eae|e ai|fala|opa|salve|bom dia|boa tarde|boa noite)\b/',$ntxt)){
      $msgs[]=$this->say('saudacao',$st);
-     if(empty($st['name'])){ $msgs[]='Ah, e como tu se chama?'; $st['step']='name'; return $this->out($msgs,[],$st,'acenar'); }
+     if(empty($st['name'])){ $msgs[]='Como posso te chamar?'; $st['step']='name'; return $this->out($msgs,[],$st,'acenar'); }
      $st['step']='menu'; return $this->out($msgs,$menuOpts,$st,'acenar'); }
    if(preg_match('/tem horario|horario disponivel|tem vaga|encaixe|vaga (hoje|amanha|disponivel)/',$ntxt)){
      $st['step']='menu'; return $this->out([$this->say('horarios-livres',$st)],$this->opts('horarios-livres'),$st,'apontar'); }
@@ -259,7 +282,7 @@ class Flow {
      $st['step']='menu'; return $this->out([$this->say('fila-info',$st)],$this->opts('fila-info'),$st,'apontar'); }
    if(preg_match('/^(oi|olá|ola|eae|e aí|e ai|fala|opa|salve|bom dia|boa tarde|boa noite)\b/',$txt)){
      $msgs[]=$this->say('saudacao',$st);
-     if(empty($st['name'])){ $msgs[]='Ah, e como tu se chama?'; $st['step']='name'; return $this->out($msgs,[],$st,'acenar'); }
+     if(empty($st['name'])){ $msgs[]='Como posso te chamar?'; $st['step']='name'; return $this->out($msgs,[],$st,'acenar'); }
      $st['step']='menu'; return $this->out($msgs,$menuOpts,$st,'acenar'); }
    if(preg_match('/tudo bem|como você está|como vc ta|beleza\?/',$txt)){
      $msgs[]='Tô ótimo, tesoura afiada e café passado! ☕ E tu, '.($st['name']??'campeão').'? Bora deixar esse visual na régua?';
@@ -281,7 +304,7 @@ class Flow {
      $st['step']='menu'; return $this->out($msgs,$menuOpts,$st,'pensar'); }
    if(preg_match('/remarcar|reagendar|trocar (o )?hor[aá]rio/',$txt)){ $msgs[]='Bora remarcar! Me passa o código do agendamento (ex.: DOM-AB12CD34EF).'; $st['step']='reschedule_code'; return $this->out($msgs,[['Voltar ao menu','menu']],$st,'pensar'); }
    if(preg_match('/cancelar/',$txt)){ $msgs[]='Sem problema! Me passa o código do agendamento (ex.: DOM-AB12CD34EF) que eu cancelo.'; $st['step']='cancel_code'; return $this->out($msgs,[['Voltar ao menu','menu']],$st,'pensar'); }
-   if(preg_match('/indeciso|qual corte|quiz|recomenda|n[aã]o sei/',$txt)){ return $this->quizStart($st); }
+   if(preg_match('/indeciso|qual corte|melhor corte|quiz|recomenda|\bindique\b|\bindica\b|n[aã]o sei/',$txt)){ return $this->quizStart($st); }
    $cut=$this->findCut($txt);
    if($cut && preg_match('/quero|agendar|cortar|corte|s[aá]bado|amanh[aã]|hoje|manh[aã]|tarde/',$txt)){
      $st=$this->applyCut($st,$cut);
@@ -290,7 +313,7 @@ class Flow {
      if(str_contains($txt,'hoje')) $st['date']=date('Y-m-d');
      $st['pref']=str_contains($txt,'manhã')||str_contains($txt,'manha')?'manha':(str_contains($txt,'tarde')?'tarde':'');
      $msgs[]='Boa escolha, '.($st['name']??'campeão').'! ✂️ '.$cut['name'].' — R$ '.number_format($cut['price'],0,',','.').', uns '.$cut['duration'].' min'.($st['date']?', em '.date('d/m',strtotime($st['date'])):'').'. Bora fechar.';
-     if(empty($st['name'])){ $st['step']='name'; $msgs[]='Como tu se chama?'; return $this->out($msgs,[],$st,'acenar'); }
+     if(empty($st['name'])){ $st['step']='name'; $msgs[]='Como posso te chamar?'; return $this->out($msgs,[],$st,'acenar'); }
      $st['step']='barber'; $msgs[]=$this->say('barbeiro',$st);
      return $this->out($msgs,$this->barberOpts(),$st,'apontar');
    }
@@ -322,11 +345,14 @@ class Flow {
   switch($step){
    case 'start':
      $this->hit('inicio');
-     if(empty($st['name'])){ $msgs[]='Fala! Eu sou o Dom, da Barbearia Dominus. ✂️ Como tu se chama?'; $st['step']='name'; return $this->out($msgs,[],$st,'acenar'); }
+     if(empty($st['name'])){ $msgs[]='Fala! Eu sou o Dom, da Barbearia Dominus. ✂️ Como posso te chamar?'; $st['step']='name'; return $this->out($msgs,[],$st,'acenar'); }
      $msgs[]=$this->say('boasvindas',$st); $msgs[]=$this->say('promo',$st); $st['step']='menu';
      return $this->out($msgs,$this->opts('menu'),$st,'acenar');
    case 'name':
-     $st['name']=mb_substr(ucwords(mb_strtolower(trim($input))),0,60)?:'Campeão'; $msgs[]='Prazer, '.$st['name'].'! Me passa seu WhatsApp (só números) pra eu lembrar de ti nas próximas.';
+     $name=$this->extractName($input);
+     if($name===null){ $st['step']='name';
+      return $this->out(['Como devo chamar você? Me diz só teu nome, tipo "Eidison" ou "Maria Clara" 😄'],[],$st,'acenar'); }
+     $st['name']=$name; $msgs[]='Prazer, '.$st['name'].'! Me passa seu WhatsApp (só números) pra eu lembrar de ti nas próximas.';
      $st['step']='phone'; return $this->out($msgs,[],$st,'joinha');
    case 'phone':
      $st['phone']=$this->normalizePhone($input);
@@ -477,7 +503,7 @@ class Flow {
   if(str_starts_with($choice,'cut:')){ $cut=$this->cutBySlug(substr($choice,4));
     if(!$cut) return $this->out(['Esse corte não achei 😬'],[['✂️ Ver cortes','cortes'],['Menu','menu']],$st,'pensar');
     $st=$this->applyCut($st,$cut);
-    if(empty($st['name'])){ $st['step']='name'; return $this->out(['Boa! ✂️ '.$cut['name'].' escolhido. Como tu se chama?'],[],$st,'acenar'); }
+    if(empty($st['name'])){ $st['step']='name'; return $this->out(['Boa! ✂️ '.$cut['name'].' escolhido. Como posso te chamar?'],[],$st,'acenar'); }
     $st['step']='barber'; return $this->out(['Boa escolha! ✂️ '.$cut['name'].' — R$ '.number_format($cut['price'],0,',','.').'. '.$this->say('barbeiro',$st)],$this->barberOpts(),$st,'apontar'); }
   if($choice==='quiz') return $this->quizStart($st);
   if(str_starts_with($choice,'quiz_len:')){ $st['quiz_len']=substr($choice,9); $st['step']='quiz2';

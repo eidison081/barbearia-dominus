@@ -137,8 +137,10 @@ Suíte: `php tests/run.php` — 172 testes.
   confirmação não duplica a reserva.
 - **API oficial (WhatsApp Cloud API)**: não implementada. Nada é enviado
   automaticamente; não há webhook, token nem disparo pelo servidor.
-- O número é **demonstrativo** e fica centralizado em `config.php`
-  (`'whatsapp'`) — trocar ali troca página, rodapé e resumo do Dom.
+- O número é **demonstrativo fictício** (`5581000000000`, ou seja
+  81 000000000 — não existe, pra não cair no WhatsApp de ninguém) e fica
+  centralizado em `config.php` (`'whatsapp'`) — trocar ali troca página,
+  rodapé e resumo do Dom.
 
 ### Roteiro rápido pro avaliador (agendamento + WhatsApp)
 1. Abre `/fluxo` (ou clica em **Falar com o Dom**), diz teu nome e WhatsApp.
@@ -148,7 +150,12 @@ Suíte: `php tests/run.php` — 172 testes.
 5. Toca em **ENVIAR RESUMO PELO WHATSAPP**: o WhatsApp abre em nova aba com
    nome, serviço, corte, barbeiro, data, horário, valor e código já escritos.
    (Na demo o número é fictício; em produção, basta trocar em `config.php`.)
-Suíte: `php tests/run.php` — 196 testes.
+Suíte: `php tests/run.php` — 203 testes.
+
+O Dom pergunta **"Como posso te chamar?"** e só aceita nome de verdade
+(1–3 palavras): frase/pedido digitado nessa etapa ("me indique o melhor
+corte") cai na intenção certa (quiz/agendamento) em vez de virar o nome
+do cliente.
 
 ### Hardening do fluxo (telefone verificado)
 O `state` da conversa vem do navegador, então toda ação que usa telefone —

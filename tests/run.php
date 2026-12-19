@@ -561,4 +561,29 @@ ok(str_contains(implode(' ',$r['messages']),'Muitos códigos')
  'pedidos de código limitados por telefone por hora');
 
 
+// nome: pergunta nova, frase/pedido não vira nome (print 19/12 04:47)
+$r=$f->handle([],'','');
+ok(str_contains(implode(' ',$r['messages']),'Como posso te chamar?')
+ &&!str_contains(implode(' ',$r['messages']),'como tu se chama'),'Dom pergunta "Como posso te chamar?"');
+$r=$f->handle(['step'=>'name'],'Me indique o melhor corte','');
+ok(empty($r['state']['name'])&&($r['state']['step']??'')==='quiz1'
+ &&!str_contains(implode(' ',$r['messages']),'Prazer, Me Indique'),
+ 'frase "me indique o melhor corte" não vira nome, cai no quiz');
+$r=$f->handle(['step'=>'name'],'quero agendar sábado','');
+ok(empty($r['state']['name'])&&($r['state']['step']??'')!=='phone',
+ 'pedido de agendamento na etapa do nome não vira nome');
+$r=$f->handle(['step'=>'name'],'blá blá blá blá blá','');
+ok(empty($r['state']['name'])&&($r['state']['step']??'')==='name'
+ &&str_contains(implode(' ',$r['messages']),'Como devo chamar você?'),
+ 'frase sem intenção pede o nome de novo sem gravar');
+$r=$f->handle(['step'=>'name'],'meu nome é Maria Clara','');
+ok(($r['state']['name']??'')==='Maria Clara'&&($r['state']['step']??'')==='phone',
+ 'nome com "meu nome é" é aceito limpo');
+$r=$f->handle(['step'=>'name'],'Eidison','');
+ok(($r['state']['name']??'')==='Eidison'&&($r['state']['step']??'')==='phone','nome simples continua aceito');
+// WhatsApp demonstrativo zerado (99990000 existia de verdade)
+$cfgZero=require dirname(__DIR__).'/config.php';
+ok(($cfgZero['whatsapp']??'')==='5581000000000','WhatsApp demonstrativo é 81 000000000 (fictício)');
+
+
 echo "\n$pass passaram, $fail falharam\n";exit($fail?1:0);
