@@ -57,7 +57,7 @@ if($uri==='/api/teia/save'||$uri==='/api/teia/create'||$uri==='/api/teia/delete'
  $slug=mb_strtolower(trim((string)($body['slug']??'')));
  if($uri==='/api/teia/delete'){
   $q=$p->prepare('SELECT custom FROM flow_nodes WHERE slug=?');$q->execute([$slug]);$row=$q->fetch();
-  if(!$row||!(int)$row['custom']){$json(['ok'=>false,'error'=>'Só bloco criado por ti pode ser excluído; os da casa ficam.'],422);exit;}
+  if(!$row||!(int)$row['custom']){$json(['ok'=>false,'error'=>'Somente blocos criados por você podem ser excluídos; os blocos da casa são permanentes.'],422);exit;}
   $nodes=$p->query('SELECT * FROM flow_nodes')->fetchAll();
   $p->prepare('INSERT INTO flow_versions(label,snapshot,created_at) VALUES(?,?,?)')->execute(['Antes de excluir '.$slug,json_encode($nodes,JSON_UNESCAPED_UNICODE),date('c')]);
   $p->prepare('DELETE FROM flow_nodes WHERE slug=? AND custom=1')->execute([$slug]);
@@ -131,7 +131,7 @@ if($uri==='/api/checkout'){ if($method!=='POST'){$json(['ok'=>false],405);exit;}
   $p->prepare('INSERT INTO orders(code,client_name,phone,items,total,created_at,checkout_key) VALUES(?,?,?,?,?,?,?)')
    ->execute([$code,$name,$phone,json_encode($lines,JSON_UNESCAPED_UNICODE),$total,date('c'),$checkoutKey!==''?$checkoutKey:null]);
   $p->exec('COMMIT');
- }catch(Throwable $ex){ $p->exec('ROLLBACK'); $json(['ok'=>false,'error'=>'Não deu pra fechar agora. Tenta de novo.'],500); exit; }
+ }catch(Throwable $ex){ $p->exec('ROLLBACK'); $json(['ok'=>false,'error'=>'Não foi possível concluir agora. Tente novamente.'],500); exit; }
  $json(['ok'=>true,'code'=>$code,'total'=>$total]); exit; }
 
 
@@ -164,7 +164,7 @@ if(str_starts_with($uri,'/api/painel/')&&in_array($uri,['/api/painel/produto','/
      if(!empty($it['drink'])) $p->prepare('UPDATE drinks SET stock=stock+? WHERE id=?')->execute([(int)$it['qty'],(int)$it['id']]);
      else $p->prepare('UPDATE products SET stock=stock+? WHERE id=?')->execute([(int)$it['qty'],(int)$it['id']]); } }
    $p->exec('COMMIT');
-  }catch(Throwable $ex){ $p->exec('ROLLBACK'); $json(['ok'=>false,'error'=>'Não deu pra atualizar o pedido.'],409);exit; }
+  }catch(Throwable $ex){ $p->exec('ROLLBACK'); $json(['ok'=>false,'error'=>'Não foi possível atualizar o pedido.'],409);exit; }
   $json(['ok'=>true]);exit; }
  $id=(int)($body['id']??0);
  $u=$p->prepare('UPDATE alerts SET resolved=1 WHERE id=? AND resolved=0');$u->execute([$id]);
@@ -186,7 +186,7 @@ if($uri==='/api/fila'){
   $bq=$p->prepare('SELECT COUNT(*) FROM barbers WHERE id=?');$bq->execute([$barberId]);
   $sq=$p->prepare('SELECT COUNT(*) FROM services WHERE name=?');$sq->execute([$service]);
   $cq=$p->prepare('SELECT COUNT(*) FROM cuts WHERE name=?');$cq->execute([$service]);
-  if(mb_strlen($name)<2){$json(['ok'=>false,'error'=>'Diz teu nome pra entrar na fila.'],422);exit;}
+  if(mb_strlen($name)<2){$json(['ok'=>false,'error'=>'Informe seu nome para entrar na fila.'],422);exit;}
   if($phone!==''&&(strlen($phone)<8||strlen($phone)>15)){$json(['ok'=>false,'error'=>'WhatsApp inválido.'],422);exit;}
   if(!(int)$bq->fetchColumn()||(!(int)$sq->fetchColumn()&&!(int)$cq->fetchColumn())){
    $json(['ok'=>false,'error'=>'Barbeiro ou serviço inválido.'],422);exit;}
@@ -203,7 +203,7 @@ if($uri==='/api/fila/avancar'){ if($method!=='POST'){$json(['ok'=>false],405);ex
   $next=$p->query("SELECT id FROM queue_entries WHERE status='aguardando' ORDER BY id LIMIT 1")->fetchColumn();
   if($next)$p->prepare("UPDATE queue_entries SET status='na-cadeira' WHERE id=?")->execute([$next]);
   $p->exec('COMMIT');
- }catch(Throwable $ex){ $p->exec('ROLLBACK'); $json(['ok'=>false,'error'=>'Não deu pra avançar a fila.'],500); exit; }
+ }catch(Throwable $ex){ $p->exec('ROLLBACK'); $json(['ok'=>false,'error'=>'Não foi possível avançar a fila.'],500); exit; }
  $json(['ok'=>true,'queue'=>Extras::queue($p)]); exit; }
 if($uri==='/api/painel/mover'){ if($method!=='POST'){$json(['ok'=>false],405);exit;}
  $id=(int)($body['id']??0);$time=(string)($body['time']??'');
@@ -241,7 +241,7 @@ if($uri==='/api/avaliar'){ if($method!=='POST'){$json(['ok'=>false],405);exit;}
   if(!(int)$cq->fetchColumn()) $cutName=''; }
  if(!empty($body['photo'])){
   if(!is_string($body['photo'])||!preg_match('#^data:image/(jpeg|png|webp);base64,#',$body['photo'],$m)){
-   $json(['ok'=>false,'error'=>'Foto inválida: manda JPG, PNG ou WebP.'],422);exit;}
+   $json(['ok'=>false,'error'=>'Foto inválida: envie um arquivo JPG, PNG ou WebP.'],422);exit;}
   $bin=base64_decode(substr($body['photo'],strpos($body['photo'],',')+1),true);
   $info=$bin?@getimagesizefromstring($bin):false;
   $mimeOk=['image/jpeg'=>'jpg','image/png'=>'png','image/webp'=>'webp'];
@@ -251,7 +251,7 @@ if($uri==='/api/avaliar'){ if($method!=='POST'){$json(['ok'=>false],405);exit;}
   $dir=dirname(__DIR__).'/storage/uploads';@mkdir($dir,0775,true);
   $fn='aval-'.date('YmdHis').'-'.bin2hex(random_bytes(6)).'.'.$mimeOk[$info['mime']];
   $bin=Extras::stripImageMetadata($bin,$info['mime']);
-  if(file_put_contents($dir.'/'.$fn,$bin)===false){$json(['ok'=>false,'error'=>'Não deu pra guardar a foto agora.'],500);exit;}
+  if(file_put_contents($dir.'/'.$fn,$bin)===false){$json(['ok'=>false,'error'=>'Não foi possível salvar a foto agora.'],500);exit;}
   $photo='/uploads/'.$fn; }
  $p->prepare('INSERT INTO ratings(name,stars,comment,created_at,photo,cut_name) VALUES(?,?,?,?,?,?)')
   ->execute([$name,$stars,$comment,date('c'),$photo,$cutName]);
@@ -266,13 +266,13 @@ if(str_starts_with($uri,'/uploads/')){ $fn=basename($uri);
  http_response_code(404);exit; }
 if($uri==='/avaliacoes'){ head('Avaliações com foto'); ?>
 <section class="blk"><h2>Avaliações <em>com foto</em> ⭐</h2>
-<form class="card" id="rate-form"><h3>Conta como foi teu corte</h3>
-<p><input name="name" required placeholder="Teu nome" aria-label="Teu nome">
+<form class="card" id="rate-form"><h3>Conte como foi sua experiência</h3>
+<p><input name="name" required placeholder="Seu nome" aria-label="Seu nome">
 <select name="stars" aria-label="Nota"><option value="5">⭐⭐⭐⭐⭐</option><option value="4">⭐⭐⭐⭐</option>
 <option value="3">⭐⭐⭐</option><option value="2">⭐⭐</option><option value="1">⭐</option></select>
 <select name="cut_name" aria-label="Corte"><?php $cutsAll=$p->query('SELECT name FROM cuts ORDER BY popularity DESC')->fetchAll();
 foreach($cutsAll as $c):?><option><?=$e($c['name'])?></option><?php endforeach;?></select></p>
-<p><input name="comment" placeholder="O que tu mais curtiu?" aria-label="Comentário" class="full-input"></p>
+<p><input name="comment" placeholder="O que você mais apreciou?" aria-label="Comentário" class="full-input"></p>
 <p><label>📸 Foto do corte <input type="file" id="rate-photo" accept="image/*"></label></p>
 <button class="btn gold" type="submit">Publicar avaliação</button><p id="rate-msg" role="status"></p></form>
 <div class="gallery-grid" id="gallery"><?php $gal=$p->query("SELECT * FROM ratings WHERE photo IS NOT NULL ORDER BY id DESC LIMIT 12")->fetchAll();
@@ -295,9 +295,9 @@ document.querySelector('#rate-form').addEventListener('submit',async e=>{e.preve
 
 if($uri==='/simulador'){ head('Simulador de estilo'); ?>
 <section class="blk"><h2>Simulador <em>de estilo</em> 🪞</h2>
-<p>Sobe tua foto, escolhe o corte e baixa a moldura Dominus pra compartilhar. A foto fica no teu aparelho.</p>
+<p>Envie sua foto, selecione o corte e baixe a moldura Dominus para compartilhar. A foto permanece no seu aparelho.</p>
 <div class="sim-grid"><div class="card">
-<p><label>📸 Tua foto <input type="file" id="sim-photo" accept="image/*"></label></p>
+<p><label>📸 Sua foto <input type="file" id="sim-photo" accept="image/*"></label></p>
 <p><label>Corte <select id="sim-cut"><?php $cutsAll=$p->query('SELECT * FROM cuts ORDER BY popularity DESC')->fetchAll();
 foreach($cutsAll as $c):?><option value="<?=$e($c['name'])?>" data-img="/assets/img/cortes/<?=$e($c['img'])?>"><?=$e($c['name'])?></option><?php endforeach;?></select></label></p>
 <p><button class="btn gold" id="sim-download" type="button">⬇️ Baixar imagem</button>
@@ -328,7 +328,7 @@ function drawSim(){g.fillStyle='#0a0a0a';g.fillRect(0,0,800,1000);
  g.fillStyle='#fff';g.font='600 34px Archivo, sans-serif';
  g.fillText('♛ BARBEARIA DOMINUS',400,905);
  g.fillStyle='#d4a72c';g.font='400 26px Archivo, sans-serif';
- g.fillText('Meu próximo estilo é esse. E o teu?',400,950);}
+ g.fillText('Meu próximo estilo Dominus.',400,950);}
 function loadCut(){const o=document.querySelector('#sim-cut').selectedOptions[0];
  cutImg=new Image();cutImg.onload=drawSim;cutImg.src=o.dataset.img;}
 document.querySelector('#sim-cut').addEventListener('change',()=>{loadCut();drawSim();});
@@ -341,7 +341,7 @@ document.querySelector('#sim-share').onclick=async()=>{try{
  const file=new File([blob],'meu-estilo-dominus.png',{type:'image/png'});
  if(navigator.canShare&&navigator.canShare({files:[file]}))
   await navigator.share({files:[file],title:'Meu estilo Dominus',text:'Meu próximo corte na Barbearia Dominus ♛'});
- else document.querySelector('#sim-msg').textContent='Compartilhar não disponível aqui — baixa a imagem e posta onde quiser.';
+ else document.querySelector('#sim-msg').textContent='Compartilhamento indisponível neste dispositivo. Baixe a imagem para compartilhar.';
  }catch(e){}};
 loadCut();drawSim();
 </script>
@@ -351,7 +351,7 @@ if($uri==='/tv'){ head('Modo TV'); $q=Extras::queue($p); $next=$q[1]??$q[0]??nul
 <section class="tv-screen"><p class="eyebrow">♛ Barbearia Dominus · ao vivo</p>
 <h2 class="display giant">Fila da <em>casa</em></h2>
 <div class="tv-grid"><div class="card"><h3>💈 Na cadeira / próximo</h3>
-<p class="tv-next"><?=$next?htmlspecialchars($next['name']).' · '.htmlspecialchars($next['service']):'Cadeira livre, chega mais!'?></p>
+<p class="tv-next"><?=$next?htmlspecialchars($next['name']).' · '.htmlspecialchars($next['service']):'Cadeira disponível.'?></p>
 <div id="tv-queue"><?php foreach($q as $r):?><p class="queue-row"><b><?=$e($r['position'])?>º</b>
 <?=htmlspecialchars($r['name'])?> · <?=htmlspecialchars($r['service'])?>
 <span><?=$r['status']==='na-cadeira'?'na cadeira':'≈ '.$r['eta_min'].' min'?></span></p><?php endforeach;?></div></div>
@@ -362,7 +362,7 @@ const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const promos=[['👑 Clube Dominus','4 cortes por mês e prioridade total na agenda.'],
 ['🔥 Fora de pico','Membro do Clube paga 15% menos de manhã e no começo da tarde.'],
 ['🛍️ Loja Dominus','Pomada matte, óleo de barba e kit ritual na vitrine.'],
-['🎁 Indique um amigo','Ele ganha desconto e tu ganha crédito no Clube.']];let pi=0;
+['🎁 Indique um amigo','Seu convidado recebe desconto e você ganha crédito no Clube.']];let pi=0;
 setInterval(()=>{pi=(pi+1)%promos.length;
  document.querySelector('#tv-promo-title').textContent=promos[pi][0];
  document.querySelector('#tv-promo-text').textContent=promos[pi][1];},6000);
@@ -382,17 +382,17 @@ if($uri==='/'||$uri==='/fluxo'){ head('Início'); ?>
  <text><textPath href="#circ">DOMINUS • BARBEARIA PREMIUM • DESDE O PRIMEIRO CORTE • </textPath></text></svg><span>♛</span></div>
  <button class="hero-dom" data-open-flow aria-label="Conversar com o Dom, mascote da Dominus">
   <img src="/assets/img/dom-acenar-livre.webp" width="360" height="405" fetchpriority="high" decoding="async" alt="Dom, mascote da Dominus acenando">
-  <span class="dom-bubble">Fala comigo<small>agenda, loja e clube no papo</small></span></button>
+  <span class="dom-bubble">Estou à disposição<small>agendamento, loja e Clube Dominus</small></span></button>
  <p class="access-badge access-badge-hero"><img class="access-sign access-sign-sm" src="/assets/img/laco-neurodivergente.webp" width="640" height="992" alt="Laço de quebra-cabeça colorido, símbolo de atendimento a crianças neurodivergentes"> <span><strong>Atendemos crianças neurodivergentes</strong><small>Equipe treinada · atendimento exclusivo</small></span></p>
  <div class="hero-in">
   <h1>DOMINUS</h1>
   <p class="kicker hero-hours"><span></span>Barbearia premium · Seg a Sáb 9h–20h<span></span></p>
-  <p class="hero-sub">Teu estilo, <strong>comandado por ti</strong> — e atendido pelo Dom.</p>
+  <p class="hero-sub">Seu estilo, <strong>conduzido com excelência</strong> — e atendido pelo Dom.</p>
   <div class="cta"><button class="btn gold big" data-open-flow>💈 Agendar com o Dom</button>
   <a class="btn ghost big" href="/loja">Loja Dominus</a>
   <a class="btn ghost big" href="https://wa.me/<?=$e($cfg['whatsapp'])?>?text=Ol%C3%A1!%20Quero%20agendar%20na%20Dominus" target="_blank" rel="noopener">WhatsApp</a></div>
  </div>
- <div class="hero-stats"><div><b>15</b><span>cortes no catálogo</span></div><div><b>3</b><span>barbeiros mestres</span></div><div><b>1 min</b><span>pra agendar no papo</span></div><div><b>Clube</b><span>4 cortes / mês</span></div></div>
+ <div class="hero-stats"><div><b>15</b><span>cortes no catálogo</span></div><div><b>3</b><span>barbeiros mestres</span></div><div><b>1 min</b><span>para agendar com o Dom</span></div><div><b>Clube</b><span>4 cortes / mês</span></div></div>
 </section>
 <div class="marquee" aria-hidden="true"><div class="marquee-track"><?php for($i=0;$i<2;$i++):?><span>CORTE ✂ BARBA RITUAL ♛ NAVALHA ✂ PIGMENTAÇÃO ♛ CLUBE DOMINUS ✂ LOJA PRÓPRIA ♛ </span><?php endfor;?></div></div>
 
@@ -405,33 +405,33 @@ if($uri==='/'||$uri==='/fluxo'){ head('Início'); ?>
    <button class="btn dark-btn" data-open-flow>Agendar</button></article><?php endforeach;?></div></div></section>
 
 <section class="band cuts-band" id="cortes"><span class="ghost-num light" aria-hidden="true">✂</span>
- <div class="wrap"><p class="eyebrow">Catálogo da casa · 15 cortes</p><h2 class="display">Escolhe teu <em>corte</em></h2>
+ <div class="wrap"><p class="eyebrow">Catálogo da casa · 15 cortes</p><h2 class="display">Escolha seu <em>corte</em></h2>
  <div class="cuts-strip"><?php $topCuts=$p->query('SELECT * FROM cuts ORDER BY popularity DESC LIMIT 4')->fetchAll(); foreach($topCuts as $n=>$c):?>
   <article class="cut-card tilt-<?=$n%2?'r':'l'?>"><a href="/cortes/<?=$e($c['slug'])?>"><img src="/assets/img/cortes/<?=$e($c['img'])?>" alt="Corte <?=$e($c['name'])?>" loading="lazy" decoding="async" width="720" height="1280"></a>
    <h3><?=$e($c['name'])?></h3><p class="cut-meta"><?=$money($c['price'])?> · <?=$e($c['duration'])?> min · manutenção <?=$e($c['maintenance'])?></p>
-   <button class="btn gold" data-open-flow data-cut="<?=$e($c['slug'])?>">Agendar esse corte</button></article><?php endforeach;?></div>
+   <button class="btn gold" data-open-flow data-cut="<?=$e($c['slug'])?>">Agendar este corte</button></article><?php endforeach;?></div>
  <p class="cuts-more"><a class="btn ghost big" href="/cortes">Ver os 15 cortes ✂️</a>
  <button class="btn ghost big" data-open-flow data-quiz="1">🤔 Não sei qual corte</button></p></div></section>
 
 <section class="band barbers-band"><span class="ghost-num light" aria-hidden="true">02</span>
  <div class="wrap mosaic">
-  <figure class="mosaic-main"><img src="/assets/img/barbeiro.webp?v=marca-d" width="1200" height="675" loading="lazy" decoding="async" alt="Barbeiro da Dominus trabalhando, com o D dourado de coroa no avental e na capa do cliente"><figcaption>Na cadeira, sem pressa. No papo, sem espera.</figcaption></figure>
+  <figure class="mosaic-main"><img src="/assets/img/barbeiro.webp?v=marca-d" width="1200" height="675" loading="lazy" decoding="async" alt="Barbeiro da Dominus trabalhando, com o D dourado de coroa no avental e na capa do cliente"><figcaption>Precisão na cadeira. Excelência em cada detalhe.</figcaption></figure>
   <div class="mosaic-side"><p class="eyebrow">Quem comanda a navalha</p><h2 class="display">Barbeiros <em>mestres</em></h2>
   <?php foreach($barbers as $n=>$b):?><article class="barber-card tilt-<?=$n%2?'r':'l'?>"><span class="bc-num">0<?=$n+1?></span>
    <div><h3><?=htmlspecialchars($b['name'])?></h3><p><?=htmlspecialchars($b['specialty'])?></p></div><span class="bc-rate">⭐ <?=$e($b['rating'])?></span></article><?php endforeach;?>
-  <blockquote class="quote tilt-r">“O Dom agendou em 1 minuto e o corte ficou absurdo.”<cite>— Carlos M. ⭐⭐⭐⭐⭐ <small>(depoimento demonstrativo)</small></cite></blockquote>
-  <blockquote class="quote tilt-l">“Clube Dominus vale cada centavo, nunca fico sem horário.”<cite>— Rafael T. ⭐⭐⭐⭐⭐ <small>(depoimento demonstrativo)</small></cite></blockquote>
+  <blockquote class="quote tilt-r">“O agendamento foi rápido e o acabamento, impecável.”<cite>— Carlos M. ⭐⭐⭐⭐⭐ <small>(depoimento demonstrativo)</small></cite></blockquote>
+  <blockquote class="quote tilt-l">“O Clube Dominus oferece prioridade e uma experiência consistentemente superior.”<cite>— Rafael T. ⭐⭐⭐⭐⭐ <small>(depoimento demonstrativo)</small></cite></blockquote>
   </div></div></section>
 
 <section class="band access-band" id="acessibilidade"><span class="ghost-num light" aria-hidden="true">🧩</span>
  <div class="wrap access-grid">
   <figure class="access-sign-wrap"><img class="access-sign access-sign-big" src="/assets/img/laco-neurodivergente.webp" width="640" height="992" loading="lazy" decoding="async" alt="Laço de quebra-cabeça colorido, símbolo de atendimento a crianças neurodivergentes"><figcaption>Atendimento<br>neurodivergente</figcaption></figure>
-  <div><p class="eyebrow">Acessibilidade · todo mundo bem-vindo</p><h2 class="display">Corte no ritmo <em>da criança</em></h2>
+  <div><p class="eyebrow">Acessibilidade · todos são bem-vindos</p><h2 class="display">Corte no ritmo <em>da criança</em></h2>
    <p>Nossa equipe tem <strong>treinamento para atender crianças neurodivergentes</strong> e clientes com
-   necessidades sensoriais: conversa antes, ferramentas mostradas sem pressa, pausa quando precisar
-   e <strong>horário calmo</strong> de manhã cedo ou no começo da tarde, com a casa mais vazia e menos barulho.
-   Se precisar parar no meio, para — sem estresse e sem cobrança extra pelo tempo.</p>
-   <div class="cta"><button class="btn gold big" data-open-flow data-choice="acessibilidade">💙 Falar com o Dom</button>
+   necessidades sensoriais: conversa prévia, apresentação tranquila das ferramentas e pausas quando necessárias
+   e <strong>atendimento exclusivo em horário reservado</strong>, no início da manhã ou da tarde, com ambiente mais tranquilo.
+   Se for necessário interromper, o atendimento será pausado sem estresse e sem cobrança adicional pelo tempo.</p>
+   <div class="cta"><button class="btn gold big" data-open-flow data-choice="acessibilidade">💙 Conversar com o Dom</button>
    <button class="btn ghost big" data-open-flow data-choice="crianca_neuro">Como é o atendimento?</button></div></div>
  </div></section>
 
@@ -439,7 +439,7 @@ if($uri==='/'||$uri==='/fluxo'){ head('Início'); ?>
  <div class="wrap club-grid">
   <div class="club-copy"><p class="eyebrow">Assinatura da casa</p><h2 class="display">Clube <em>Dominus</em></h2>
    <ul class="club-list"><li>4 cortes inclusos por mês</li><li>Barba com desconto</li><li>Prioridade total na agenda</li><li>Crédito indicando amigos</li></ul>
-   <button class="btn gold big" data-open-flow>Quero o Clube 👑</button></div>
+   <button class="btn gold big" data-open-flow>Aderir ao Clube 👑</button></div>
   <div class="club-card" aria-label="Cartão do Clube Dominus"><div class="cc-top"><span>♛ DOMINUS</span><span>CLUBE</span></div>
    <div class="cc-chip" aria-hidden="true"></div><p class="cc-num">DOM •••• 0001</p>
    <div class="cc-bottom"><span>MEMBRO PREMIUM</span><span>4 CORTES / MÊS</span></div></div>
@@ -456,11 +456,11 @@ if($uri==='/'||$uri==='/fluxo'){ head('Início'); ?>
 
 <section class="band queue-band" id="fila"><span class="ghost-num light" aria-hidden="true">05</span>
  <div class="wrap"><p class="eyebrow">Sem senha · ao vivo</p><h2 class="display">Fila <em>ao vivo</em></h2>
- <p>Entra na fila daqui e acompanha tua posição e o tempo estimado. Quando faltar 1, a gente te avisa aqui.</p>
+ <p>Entre na fila e acompanhe sua posição e o tempo estimado de espera em tempo real.</p>
  <div class="queue-grid"><div class="card"><h3>⏳ Agora na casa</h3><div id="queue-live" role="status">Carregando fila…</div>
 </div>
  <form class="card" id="queue-form"><h3>Entrar na fila</h3>
- <p><input name="name" required placeholder="Teu nome" aria-label="Teu nome"></p>
+ <p><input name="name" required placeholder="Seu nome" aria-label="Seu nome"></p>
  <p><input name="phone" placeholder="WhatsApp (só números)" aria-label="WhatsApp"></p>
  <p><select name="barber_id" aria-label="Barbeiro"><?php foreach($barbers as $b):?><option value="<?=$e($b['id'])?>"><?=$e($b['name'])?></option><?php endforeach;?></select>
  <select name="service" aria-label="Serviço"><?php foreach($services as $sv):?><option><?=$e($sv['name'])?></option><?php endforeach;?></select></p>
@@ -473,12 +473,12 @@ async function loadQueue(){try{const d=await(await fetch('/api/fila')).json();co
   const mine=String(r.id)===String(myQueueId);
   return `<p class="queue-row${mine?' mine':''}"><b>${r.position}º</b> ${esc(r.name)} · ${esc(r.service)} com ${esc(r.barber||'')}
   <span>${r.status==='na-cadeira'?'💈 na cadeira':'≈ '+r.eta_min+' min'}</span>${mine&&r.alert?`<strong class="queue-alert">${esc(r.alert)}</strong>`:''}</p>`;}).join('')
-  :'Ninguém na fila. Chega mais! 💈';}catch(e){}}
+  :'Não há clientes aguardando no momento.';}catch(e){}}
 document.querySelector('#queue-form').addEventListener('submit',async e=>{e.preventDefault();
  const f=new FormData(e.target);const d=await(await fetch('/api/fila',{method:'POST',headers:{'Content-Type':'application/json'},
  body:JSON.stringify(Object.fromEntries(f))})).json();
  if(d.ok&&d.me){myQueueId=d.me.id;localStorage.setItem('dominus-queue-id',myQueueId);
-  document.querySelector('#queue-msg').textContent='✅ Tu é o '+d.me.position+'º da fila, ≈ '+d.me.eta_min+' min. '+(d.me.alert||'');}
+  document.querySelector('#queue-msg').textContent='✅ Você ocupa a posição '+d.me.position+' na fila, com espera estimada de '+d.me.eta_min+' min. '+(d.me.alert||'');}
  loadQueue();});
 loadQueue();setInterval(loadQueue,15000);
 </script>
@@ -490,12 +490,12 @@ loadQueue();setInterval(loadQueue,15000);
   <article class="card level-card"><h3><?=$e($ic)?> <?=$e($nm)?></h3><p><?=$e($lv['benefit'])?></p>
   <div class="progress" role="progressbar" aria-valuenow="<?=$e($lv['progress'])?>" aria-valuemin="0" aria-valuemax="100">
   <span style="width:<?=$e($lv['progress'])?>%"></span></div>
-  <p><small><?=$e($pts)?> pts de exemplo · <?=$lv['next']?'faltam '.($lv['next']-$pts).' pro próximo nível':'nível máximo 👑'?></small></p></article><?php endforeach;?></div>
- <p class="visit">Preço transparente: 🔥 horário nobre (17h–19h) +10% · 👑 Clube fora de pico −15%. O Dom mostra o valor fechado antes de confirmar.</p>
+  <p><small><?=$e($pts)?> pts de exemplo · <?=$lv['next']?'restam '.($lv['next']-$pts).' para o próximo nível':'nível máximo 👑'?></small></p></article><?php endforeach;?></div>
+ <p class="visit">Preço transparente: 🔥 horário nobre (17h–19h) +10% · 👑 Clube fora de pico −15%. O Dom apresenta o valor final antes da confirmação.</p>
  </div></section>
 
 <section class="band gallery-band"><span class="ghost-num light" aria-hidden="true">07</span>
- <div class="wrap"><p class="eyebrow">Quem já sentou na cadeira · avaliações demonstrativas</p><h2 class="display">Avaliações <em>com foto</em></h2>
+ <div class="wrap"><p class="eyebrow">Experiências de clientes · avaliações demonstrativas</p><h2 class="display">Avaliações <em>com foto</em></h2>
  <div class="gallery-grid"><?php $gal=$p->query("SELECT * FROM ratings WHERE photo IS NOT NULL ORDER BY id DESC LIMIT 6")->fetchAll();
   foreach($gal as $g):?><figure class="gallery-card"><img src="<?=$e($g['photo'])?>" alt="Foto do corte <?=$e($g['cut_name'])?>" loading="lazy" decoding="async" width="800" height="600">
   <figcaption><strong><?=htmlspecialchars($g['name'])?></strong> <?=str_repeat('⭐',(int)$g['stars'])?><br>
@@ -517,7 +517,7 @@ if($uri==='/cortes'||str_starts_with($uri,'/cortes/')){
  <ul class="cut-facts"><li>💰 <?=$money($c['price'])?></li><li>⏱️ <?=$e($c['duration'])?> minutos</li>
  <li>🪮 Manutenção <?=$e($c['maintenance'])?></li><li>📏 Comprimento <?=$e($c['length'])?></li>
  <li>🏷️ <?=$e(str_replace(',',', ',$c['tags']))?></li></ul>
- <div class="cta"><button class="btn gold big" data-open-flow data-cut="<?=$e($c['slug'])?>">✂️ Agendar esse corte</button>
+ <div class="cta"><button class="btn gold big" data-open-flow data-cut="<?=$e($c['slug'])?>">✂️ Agendar este corte</button>
  <a class="btn ghost big" href="/cortes">Voltar ao catálogo</a></div></div></div></section>
 <?php foot($cfg); exit; }
  $cat=$_GET['cat']??'todos'; $q=trim($_GET['q']??''); $sort=$_GET['sort']??'pop';
@@ -531,8 +531,8 @@ if($uri==='/cortes'||str_starts_with($uri,'/cortes/')){
  head('Catálogo de cortes'); ?>
 <section class="shop-hero cuts-hero"><div class="wrap"><p class="eyebrow">15 cortes · foto real de cada um</p>
 <h2 class="display giant">Catálogo de <em>cortes</em></h2>
-<p>Escolhe o teu e agenda com o Dom já sabendo o corte. Indeciso? Ele faz um quiz de 3 perguntas e recomenda.</p>
-<button class="btn gold big" data-open-flow data-quiz="1">🤔 Faz o quiz comigo, Dom</button></div></section>
+<p>Selecione o corte desejado e prossiga para o agendamento. Em caso de dúvida, responda ao quiz de três perguntas e receba uma recomendação personalizada.</p>
+<button class="btn gold big" data-open-flow data-quiz="1">🤔 Fazer o quiz com o Dom</button></div></section>
 <section class="blk"><form class="cuts-filter" method="get" action="/cortes" role="search">
  <label>Buscar <input type="search" name="q" value="<?=htmlspecialchars($q)?>" placeholder="ex.: fade, franja…"></label>
  <label>Estilo <select name="cat"><?php foreach(['todos'=>'Todos','classico'=>'Clássico','moderno'=>'Moderno','curto'=>'Curto','medio'=>'Médio','longo'=>'Longo'] as $v=>$l):?>
@@ -545,17 +545,17 @@ if($uri==='/cortes'||str_starts_with($uri,'/cortes/')){
   <article class="cut-card tilt-<?=$n%2?'r':'l'?>"><a href="/cortes/<?=$e($c['slug'])?>"><img src="/assets/img/cortes/<?=$e($c['img'])?>" alt="Corte <?=$e($c['name'])?>" loading="lazy" decoding="async" width="720" height="1280"></a>
    <span class="cut-tag"><?=$e(explode(',',$c['tags'])[0])?></span><h3><?=$e($c['name'])?></h3><p><?=$e($c['descr'])?></p>
    <p class="cut-meta"><?=$money($c['price'])?> · <?=$e($c['duration'])?> min · manutenção <?=$e($c['maintenance'])?></p>
-   <div class="cta"><button class="btn gold" data-open-flow data-cut="<?=$e($c['slug'])?>">Agendar esse corte</button>
+   <div class="cta"><button class="btn gold" data-open-flow data-cut="<?=$e($c['slug'])?>">Agendar este corte</button>
    <a class="btn ghost" href="/cortes/<?=$e($c['slug'])?>">Detalhes</a></div></article><?php endforeach;?></div>
  <?php if(!$cuts):?><p>Nenhum corte com esse filtro. <a href="/cortes">Limpar</a></p><?php endif;?>
 </section>
 <?php foot($cfg); exit; }
 if($uri==='/loja'){ head('Loja'); ?><section class="shop-hero"><div class="wrap"><p class="eyebrow">Vitrine escura · retirada na casa</p>
-<h2 class="display giant">Loja <em>Dominus</em></h2><p>Os mesmos produtos que usamos na cadeira. Compra aqui ou pede pro Dom no fluxo.</p></div></section>
+<h2 class="display giant">Loja <em>Dominus</em></h2><p>Produtos selecionados e utilizados em nossos atendimentos. Adquira aqui ou solicite ao Dom durante a conversa.</p></div></section>
 <section class="blk shop-page"><div class="split shop-split"><img class="shop-photo tilt-l" src="/assets/img/loja.webp" srcset="/assets/img/loja-960.webp 960w, /assets/img/loja.webp 1400w" sizes="(max-width:900px) 100vw, 50vw" width="1400" height="788" loading="lazy" decoding="async" alt="Prateleira de produtos Dominus">
 <div>
 <div class="card"><h3>🛒 Carrinho</h3><div id="cart">Vazio por enquanto.</div>
-<p><input id="buyer" placeholder="Teu nome" aria-label="Teu nome" autocomplete="name"></p><p><input id="buyer-phone" placeholder="WhatsApp (opcional)" aria-label="WhatsApp opcional" inputmode="tel" autocomplete="tel"></p>
+<p><input id="buyer" placeholder="Seu nome" aria-label="Seu nome" autocomplete="name"></p><p><input id="buyer-phone" placeholder="WhatsApp (opcional)" aria-label="WhatsApp opcional" inputmode="tel" autocomplete="tel"></p>
 <button class="btn gold" id="checkout">Fechar pedido</button><p id="cart-msg" role="status"></p></div></div></div>
 <div class="shelf shelf-all"><?php foreach($products as $n=>$pr):?><article class="shelf-card tilt-<?=$n%2?'r':'l'?>"><h3><?=$e($pr['emoji'])?> <?=htmlspecialchars($pr['name'])?></h3>
 <p><?=htmlspecialchars($pr['descr'])?></p><p class="price"><?=$money($pr['price'])?></p>
@@ -563,13 +563,13 @@ if($uri==='/loja'){ head('Loja'); ?><section class="shop-hero"><div class="wrap"
 <?php if($pr['stock']>0):?><button class="btn" data-stock="<?=(int)$pr['stock']?>" onclick="addCart(<?=(int)$pr['id']?>,<?=htmlspecialchars(json_encode($pr['name'],JSON_UNESCAPED_UNICODE),ENT_QUOTES)?>,<?=(float)$pr['price']?>)">Adicionar</button><?php endif;?>
 </article><?php endforeach;?></div>
 <h3 class="drinks-title">🥤 Bebidas da casa</h3>
-<p>Café, suco, água com e sem gás, energético, cappuccino e cerveja com e sem álcool — pede pro Dom que ele deixa anotado pra tua visita.</p>
+<p>Café, suco, água com e sem gás, energético, cappuccino e cerveja com e sem álcool — solicite ao Dom e deixaremos registrado para a sua visita.</p>
 <div class="shelf shelf-all"><?php $drinks=$p->query('SELECT * FROM drinks ORDER BY category,id')->fetchAll();
 foreach($drinks as $n=>$d):?><article class="shelf-card tilt-<?=$n%2?'r':'l'?>">
 <h3><?=$e($d['emoji'])?> <?=htmlspecialchars($d['name'])?></h3><p><?=htmlspecialchars($d['descr'])?></p>
-<p class="price"><?=(float)$d['price']>0?$money($d['price']):'Por conta da casa'?></p>
+<p class="price"><?=(float)$d['price']>0?$money($d['price']):'Cortesia da casa'?></p>
 <p><?=$d['stock']>0?'Em estoque':'<span class="badge">Esgotou</span>'?></p>
-<button class="btn" data-open-flow data-choice="drink:<?=(int)$d['id']?>">Pedir pro Dom</button></article><?php endforeach;?></div></section>
+<button class="btn" data-open-flow data-choice="drink:<?=(int)$d['id']?>">Solicitar ao Dom</button></article><?php endforeach;?></div></section>
 <script>const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let cart={},checkoutKey='';
 function newCheckoutKey(){checkoutKey='chk-'+Date.now()+'-'+Math.random().toString(16).slice(2,14);}
@@ -587,9 +587,9 @@ document.querySelector('#checkout').onclick=async e=>{const items=Object.values(
  try{const r=await fetch('/api/checkout',{method:'POST',headers:{'Content-Type':'application/json'},
  body:JSON.stringify({items,name:document.querySelector('#buyer').value||'Cliente',phone:document.querySelector('#buyer-phone').value,checkout_key:checkoutKey})});
  const d=await r.json();
- document.querySelector('#cart-msg').textContent=d.ok?`✅ Pedido ${d.code} fechado! Total R$ ${d.total.toFixed(2).replace('.',',')}. Retira na Dominus.`:'⚠️ '+d.error;
+ document.querySelector('#cart-msg').textContent=d.ok?`✅ Pedido ${d.code} confirmado. Total: R$ ${d.total.toFixed(2).replace('.',',')}. Retirada na Dominus.`:'⚠️ '+d.error;
  if(d.ok){cart={};checkoutKey='';render();}
- }catch(err){document.querySelector('#cart-msg').textContent='⚠️ Conexão tropeçou. Tenta de novo — o mesmo pedido não duplica.';}
+ }catch(err){document.querySelector('#cart-msg').textContent='⚠️ Não foi possível concluir a conexão. Tente novamente; o pedido não será duplicado.';}
  finally{btn.disabled=false;btn.textContent='Fechar pedido';}};
 </script>
 <?php foot($cfg); exit; }
@@ -602,7 +602,7 @@ if($uri==='/painel'){ head('Painel do dono');
  $clients=$p->query('SELECT * FROM clients ORDER BY id DESC LIMIT 12')->fetchAll();
  $byBarber=$p->query("SELECT b.name,COUNT(*) c,COALESCE(SUM(a.price),0) v FROM barbers b LEFT JOIN appointments a ON a.barber_id=b.id AND a.status='confirmado' GROUP BY b.id")->fetchAll();
  $max=max(1,...array_map(fn($r)=>(float)$r['v'],$byBarber)); ?>
-<section class="blk"><h2>Painel <em>do dono</em> 👑</h2><p>Demonstração aberta, sem senha. <strong>Indicadores com dados simulados</strong> (inclui histórico fictício HIST-* gerado pra demonstração).</p>
+<section class="blk"><h2>Painel <em>do dono</em> 👑</h2><p>Demonstração aberta, sem senha. <strong>Indicadores com dados simulados</strong> (inclui histórico fictício HIST-* gerado para demonstração).</p>
 <div class="grid"><div class="card"><h3>💈 Serviços</h3><p class="price"><?=$money($rev)?></p></div>
 <div class="card"><h3>🛍️ Loja</h3><p class="price"><?=$money($sales)?></p></div>
 <div class="card"><h3>📅 Agendamentos ativos</h3><p class="price"><?=count($apps)?></p></div>
@@ -636,7 +636,7 @@ if($uri==='/painel'){ head('Painel do dono');
 <script>
 async function adminPost(url,data,btn){btn.disabled=true;const msg=document.querySelector('#admin-msg');
  try{const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});const d=await r.json();
-  msg.textContent=d.ok?'✅ Salvo no banco. Recarrega pra ver os indicadores novos.':'⚠️ '+d.error; if(d.ok)setTimeout(()=>location.reload(),650);
+  msg.textContent=d.ok?'✅ Informações salvas. Atualize a página para visualizar os indicadores.':'⚠️ '+d.error; if(d.ok)setTimeout(()=>location.reload(),650);
  }catch(e){msg.textContent='⚠️ Conexão tropeçou. Nada foi confirmado.';}finally{btn.disabled=false;}}
 document.querySelectorAll('.save-service').forEach(b=>b.onclick=()=>adminPost('/api/painel/servico',
  {id:b.dataset.id,price:document.querySelector(`[data-service-price="${b.dataset.id}"]`).value,
@@ -675,8 +675,8 @@ Sugestão do Dom: <?=htmlspecialchars($fc['suggestion'])?></p>
 <script>document.querySelector('#queue-next').onclick=async()=>{
  const d=await(await fetch('/api/fila/avancar',{method:'POST'})).json();
  document.querySelector('#queue-next-msg').textContent=d.ok?' ✅ Fila avançou.':' ⚠️ Erro';};</script>
-<h3>🗓️ Agenda de hoje — arrasta pra remarcar</h3>
-<p>Arrasta o card do cliente pra outro horário livre. Comissão do dia por barbeiro: 40% do que ele faturou hoje.</p>
+<h3>🗓️ Agenda de hoje — arraste para remarcar</h3>
+<p>Arraste o cartão do cliente para outro horário disponível. Comissão diária por barbeiro: 40% do faturamento do dia.</p>
 <?php $todayApps=$p->prepare("SELECT a.*,COALESCE('Corte '||ct.name,s.name) sn FROM appointments a JOIN services s ON s.id=a.service_id
  LEFT JOIN cuts ct ON ct.id=a.cut_id WHERE a.date=? AND a.status='confirmado'");$todayApps->execute([$today]);$todayApps=$todayApps->fetchAll();
 $blocks=$p->prepare('SELECT * FROM barber_blocks WHERE date>=? ORDER BY date,time');$blocks->execute([$today]);$blocks=$blocks->fetchAll(); ?>
@@ -733,7 +733,7 @@ $notifs=$p->query('SELECT * FROM notifications ORDER BY id DESC LIMIT 8')->fetch
 <td><span class="masked-phone">****-<?=htmlspecialchars(substr(preg_replace('/\D/','',$r['phone']),-4))?></span></td>
 <td><?=$r['code']?date('d/m',strtotime($r['date'])).' '.$e($r['time']).' · '.$e($r['code']):'preferência registrada'?></td>
 <td><?=$e($r['minutes_before'])?> min</td><td><span class="badge"><?=$e($r['status'])?></span></td></tr><?php endforeach;?></table>
-<?php else:?><p>Nenhum lembrete registrado. No fluxo, o cliente pede “me avisa quando faltar pouco pra minha vaga” e o Dom registra aqui.</p><?php endif;?>
+<?php else:?><p>Nenhum lembrete registrado. No fluxo, o cliente solicita um lembrete e o Dom registra a preferência aqui.</p><?php endif;?>
 <script>document.querySelector('#reminders-fire').onclick=async()=>{
  const d=await(await fetch('/api/lembretes/disparar',{method:'POST'})).json();
  document.querySelector('#reminders-msg').textContent=d.ok?' ✅ '+d.enviados+' lembrete(s) disparado(s) (aviso registrado no sistema).':' ⚠️ Erro';};</script>
@@ -745,7 +745,7 @@ $notifs=$p->query('SELECT * FROM notifications ORDER BY id DESC LIMIT 8')->fetch
 </section><?php foot($cfg); exit; }
 if($uri==='/teia'){ head('Teia do fluxo'); ?>
 <section class="teia-head"><h2>Teia <em>do fluxo</em> 🕸️</h2>
-<p>Uma verdadeira teia de aranha: <strong><?=count($p->query('SELECT slug FROM flow_nodes')->fetchAll())?> blocos</strong> ligados — saudação, agendamento, catálogo, bebidas, acessibilidade 🧩, lembrete da vaga, clube, loja e papo do dia a dia. Arrasta os blocos, clica pra editar a mensagem do Dom e salva: o fluxo real obedece na hora. Testa na conversa do Dom e vê o caminho <strong>acender em dourado</strong>.</p>
+<p>Uma rede integrada de atendimento: <strong><?=count($p->query('SELECT slug FROM flow_nodes')->fetchAll())?> blocos</strong> ligados — saudação, agendamento, catálogo, bebidas, acessibilidade 🧩, lembrete da vaga, clube, loja e conversas do dia a dia. Arraste os blocos, selecione para editar a mensagem do Dom e salve: o fluxo real será atualizado imediatamente. Teste na conversa do Dom e observe o caminho <strong>acender em dourado</strong>.</p>
 <div class="teia-tools"><button class="btn" id="zoom-in">Zoom +</button><button class="btn" id="zoom-out">Zoom −</button>
 <input id="search" placeholder="🔎 Buscar bloco" aria-label="Buscar bloco">
 <select id="versions" aria-label="Versões"></select><button class="btn" id="restore">Restaurar versão</button>
@@ -825,10 +825,10 @@ document.querySelector('#ed-save').addEventListener('click',async()=>{if(!sel)re
  await teiaPost('/api/teia/save',editorPayload(sel),'✅ Salvo! O Dom já responde do jeito novo. Testa na conversa ao lado. 👑');});
 document.querySelector('#ed-create').addEventListener('click',async()=>{
  const slug=document.querySelector('#new-slug').value.trim().toLowerCase();
- const d=await teiaPost('/api/teia/create',editorPayload(slug),'✅ Bloco criado. Digita uma palavra-gatilho pro Dom testar.');
+ const d=await teiaPost('/api/teia/create',editorPayload(slug),'✅ Bloco criado. Informe uma palavra-gatilho para testar com o Dom.');
  if(d.ok){const n=nodes.find(x=>x.slug===slug);if(n)select(n);}});
 document.querySelector('#ed-delete').addEventListener('click',async()=>{if(!sel)return;
- if(!confirm('Excluir este bloco criado por ti? A versão anterior fica salva.'))return;
+ if(!confirm('Excluir este bloco criado por você? A versão anterior fica salva.'))return;
  await teiaPost('/api/teia/delete',{slug:sel},'✅ Bloco excluído.');sel=null;});
 document.querySelector('#restore').addEventListener('click',async()=>{const id=document.querySelector('#versions').value;if(!id)return;
  await fetch('/api/teia/restore',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id})});alert('Versão restaurada.');load();});
@@ -847,4 +847,4 @@ load().then(()=>{if(location.search.includes('demo'))setTimeout(()=>window.__tei
 
 </script>
 <?php foot($cfg); exit; }
-http_response_code(404); head('Não encontrado'); echo '<section class="blk"><h2>Ops, página não encontrada</h2><p><a href="/">Voltar pra Dominus</a></p></section>'; foot($cfg);
+http_response_code(404); head('Não encontrado'); echo '<section class="blk"><h2>Página não encontrada</h2><p><a href="/">Retornar à Dominus</a></p></section>'; foot($cfg);

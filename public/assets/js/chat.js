@@ -21,7 +21,7 @@ async function send(text,choice){if(sending)return;sending=true;setOpts([]);
   sending=false;setOpts(d.options,d.actions);
   if((d.options||[]).length&&!['comemorar','dormir','apontar'].includes(d.pose)){const tok=d.pose,espera={acenar:2000,joinha:1350,pensar:3500}[tok]||2000;setTimeout(()=>{if(window.DomAnim&&DomAnim.state().pose===tok)pose('apontar');},espera);}
   if(window.__teiaLight)window.__teiaLight(d.visited||[]);
- }catch(e){t.textContent='Ops, tropecei aqui. Tenta de novo?';sending=false;setOpts([{label:'Tentar de novo',value:'menu'}]);}
+ }catch(e){t.textContent='Não foi possível concluir. Deseja tentar novamente?';sending=false;setOpts([{label:'Tentar novamente',value:'menu'}]);}
  finally{sending=false;if(sendBtn)sendBtn.disabled=false;}}
 let pendingChoice='';
 function openChat(){if(chat.hidden)lastFocus=document.activeElement;

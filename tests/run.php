@@ -16,7 +16,7 @@ $st=$r['state'];
 // texto livre
 $r=$f->handle($st,'quero cortar sábado de manhã','');ok(($r['state']['service_id']??0)===1&&!empty($r['state']['date']),'texto livre entende corte sábado');
 $r=$f->handle($r['state'],'','barber:1');ok(count($r['options'])>0,'horários livres reais');
-$time=$r['options'][0]['value'];$r=$f->handle($r['state'],'',$time);ok(str_contains($r['messages'][0],'Confere'),'confirmação com variáveis');
+$time=$r['options'][0]['value'];$r=$f->handle($r['state'],'',$time);ok(str_contains($r['messages'][0],'confirme os detalhes'),'confirmação com variáveis');
 $r=$f->handle($r['state'],'','confirm_yes');ok(str_contains(implode(' ',$r['messages']),'DOM-'),'agendamento com código');
 ok((int)$p->query("SELECT COUNT(*) FROM appointments WHERE status='confirmado' AND code NOT LIKE 'HIST-%'")->fetchColumn()===1,'agendamento persistiu');
 // choque de horário
@@ -51,7 +51,7 @@ foreach(['09:00','10:00','11:00','13:00','14:00','15:00','16:00','17:00','18:00'
  $p->prepare("INSERT INTO appointments(code,client_name,service_id,barber_id,date,time,price,created_at) VALUES(?,?,?,?,?,?,?,?)")
   ->execute(['DOM-9'.$i,'X',1,2,$date,$t,45,date('c')]);
 $r=$f->handle(['name'=>'E','step'=>'day','service_id'=>1,'service_name'=>'Corte','barber_id'=>2,'barber_name'=>'Thiago'],'','day:'.$date);
-ok(str_contains(implode(' ',$r['messages']),'lotou'),'condição lotado desvia pra fila');
+ok(str_contains(implode(' ',$r['messages']),'Não há horários disponíveis'),'condição lotado desvia pra fila');
 $p->prepare("INSERT OR IGNORE INTO clients(name,phone,tags) VALUES('E','81966660001','')")->execute();
 $vrF=verifyState($f,'E','81966660001');
 $r=$f->handle(array_merge($vrF['state'],$r['state'],['step'=>'menu']),'','fila');
@@ -113,7 +113,7 @@ ok(str_contains($css,'hierarquia'),'css documenta wrappers aninhados');
 
 // Dominus Completo: 12 módulos (17/12/2026)
 $q=Extras::queue($p);ok(count($q)>=4&&$q[0]['position']===1&&$q[1]['eta_min']===45,'fila ao vivo posição e ETA pela duração do serviço');
-ok(str_contains($q[1]['alert'],'Falta 1'),'fila avisa falta 1');
+ok(str_contains($q[1]['alert'],'Falta apenas um cliente'),'fila avisa falta 1');
 $r=$f->handle(['step'=>'phone'],'81999990001','');
 ok(!str_contains(implode(' ',$r['messages']),'corte de sempre'),'sem verificação não revela histórico');
 preg_match('/código (\d{6})/',implode(' ',$r['messages']),$mm);
@@ -124,7 +124,7 @@ ok(Extras::level(90)['name']==='Bronze'&&Extras::level(260)['name']==='Ouro'&&Ex
 ok(Extras::dynamicPrice(50,'18:00',false)['price']==55.0,'horário nobre +10%');
 ok(Extras::dynamicPrice(50,'10:00',true)['price']==42.5,'Clube fora de pico -15%');
 $prod=Extras::recommendProduct($p,'degrade');ok($prod&&$prod['id']==2,'Dom vendedor recomenda pomada pro degradê');
-$fc=Extras::forecast($p);ok(!empty($fc['peak'])&&str_contains($fc['suggestion'],'Promoção'),'previsão de movimento com sugestão');
+$fc=Extras::forecast($p);ok(!empty($fc['peak'])&&str_contains($fc['suggestion'],'Condição especial'),'previsão de movimento com sugestão');
 $rep=Extras::report($p);ok($rep['ticket']>0&&$rep['topBarber']&&count($rep['byDay'])>0,'relatório dono ticket/top/gráfico');
 ok((int)$p->query("SELECT COUNT(*) FROM ratings WHERE photo IS NOT NULL")->fetchColumn()>=6,'galeria avaliações com foto semeada');
 $idx=file_get_contents(dirname(__DIR__).'/public/index.php');
@@ -159,7 +159,7 @@ ok($rowT&&preg_match('/^DOM-[A-Z0-9]{10}$/',$rowT['code']),'código de agendamen
 $sunday=date('Y-m-d',strtotime('next sunday'));
 $rS=$f->handle(['name'=>'Dom','step'=>'confirm','service_id'=>1,'service_name'=>'Corte','barber_id'=>3,
  'date'=>$sunday,'time'=>'10:00'],'','confirm_yes');
-ok(str_contains(implode(' ',$rS['messages']),'Domingo'),'F2 domingo bloqueado no servidor');
+ok(str_contains(implode(' ',$rS['messages']),'domingos'),'F2 domingo bloqueado no servidor');
 ok((int)$p->query("SELECT COUNT(*) FROM appointments WHERE client_name='Dom'")->fetchColumn()===0,'F2 domingo não persistiu');
 
 // ===== Auditoria 18/12: sobreposição, Clube, indicação, fila de espera =====
@@ -173,14 +173,14 @@ ok(!in_array('11:00',$free)&&in_array('13:00',$free),'sobreposição: 11h bloque
 ok(Extras::overlaps($p,1,$dayX,'11:00',40),'overlaps detecta intervalo, não só hora exata');
 $r=$f->handle(['name'=>'Outro','phone'=>'81911113333','step'=>'confirm','service_id'=>1,'service_name'=>'Corte',
  'barber_id'=>1,'barber_name'=>'Rafael','date'=>$dayX,'time'=>'11:00'],'','confirm_yes');
-ok(str_contains(implode(' ',$r['messages']),'sobrepõe'),'validação final barra sobreposição');
+ok(str_contains(implode(' ',$r['messages']),'coincide com outro atendimento'),'validação final barra sobreposição');
 ok((int)$p->query("SELECT COUNT(*) FROM appointments WHERE client_name='Outro' AND date='$dayX'")->fetchColumn()===0,'sobreposto não persistiu');
 // preferência de período respeitada
 foreach(['09:00','10:00','11:00'] as $i=>$t)
  $p->prepare("INSERT INTO appointments(code,client_name,service_id,barber_id,date,time,price,created_at,duration) VALUES(?,?,?,?,?,?,?,?,?)")
   ->execute(['DOM-8'.$i,'X',3,3,$dayX,$t,70,date('c'),70]);
 $r=$f->handle(['name'=>'Pref','step'=>'barber','service_id'=>1,'service_name'=>'Corte','date'=>$dayX,'pref'=>'manha'],'','barber:3');
-ok(str_contains(implode(' ',$r['messages']),'Não vou te empurrar outro período'),'preferência manhã não oferece tarde');
+ok(str_contains(implode(' ',$r['messages']),'fila de espera ou selecionar outro dia'),'preferência manhã não oferece tarde');
 // telefone inválido
 $r=$f->handle(['name'=>'Tel','step'=>'phone'],'123','');
 ok($r['state']['step']==='phone'&&str_contains($r['messages'][0],'não parece válido'),'telefone inválido pede de novo');
@@ -237,7 +237,7 @@ $comboCode=$p->query("SELECT code FROM appointments WHERE client_name='Combo' OR
 $p->prepare("INSERT OR IGNORE INTO clients(name,phone,tags) VALUES('Combo','81911112222','')")->execute();
 $vr=verifyState($f,'Combo','81911112222');
 $r=$f->handle(array_merge($vr['state'],['name'=>'Combo','step'=>'cancel_code']),$comboCode,'');
-ok(str_contains(implode(' ',$r['messages']),'avisada pra Esperando'),'cancelar avisa fila de espera');
+ok(str_contains(implode(' ',$r['messages']),'comunicado a Esperando'),'cancelar avisa fila de espera');
 ok($p->query("SELECT status FROM waitlist WHERE phone='81977778888'")->fetchColumn()==='avisado','waitlist marcada avisado');
 ok((int)$p->query("SELECT COUNT(*) FROM notifications WHERE phone='81977778888' AND type='fila_espera'")->fetchColumn()===1,'notificação demonstrativa registrada');
 $r=verifyState($f,'Esperando','81977778888');
@@ -254,7 +254,7 @@ $dayNew=date('Y-m-d',strtotime('+11 days')); if(date('w',strtotime($dayNew))==='
 $r=$f->handle($r['state'],'','day:'.$dayNew);
 $r=$f->handle($r['state'],'','time:10:00');
 $r=$f->handle($r['state'],'','confirm_yes');
-ok(str_contains(implode(' ',$r['messages']),'Remarcado'),'remarcação pelo Dom conclui');
+ok(str_contains(implode(' ',$r['messages']),'Agendamento remarcado'),'remarcação pelo Dom conclui');
 ok($p->query("SELECT date FROM appointments WHERE code='$codeR'")->fetchColumn()===$dayNew,'remarcação persistiu nova data');
 // indicadores simulados marcados
 ok(str_contains($idx,'dados simulados')&&str_contains($idx,'/api/avisos'),'painel marca simulado + api de avisos');
@@ -304,12 +304,13 @@ $menuVals=array_column($f->opts('menu'),'value');
 ok(in_array('bebidas',$menuVals)&&in_array('acessibilidade',$menuVals)&&in_array('lembrete',$menuVals),
  'menu tem bebidas, acessibilidade e lembrete');
 $r=$f->handle(['name'=>'Eidison','phone'=>'81988887777','step'=>'menu'],'oi','');
-ok(str_contains($r['messages'][0],'beleza')&&str_contains($r['messages'][0],'posso te ajudar')
- &&str_contains($r['messages'][0],'neurodivergentes')&&str_contains($r['messages'][0],'horário calmo')
+ok(str_contains($r['messages'][0],'Olá, Eidison')&&str_contains($r['messages'][0],'Como posso ajudar você')
+ &&str_contains($r['messages'][0],'neurodivergentes')&&str_contains($r['messages'][0],'atendimento exclusivo')
+ &&!str_contains($r['messages'][0],'beleza')&&!str_contains($r['messages'][0],'campeão')
  &&in_array('acessibilidade',array_column($r['options'],'value')),
- 'Dom responde saudação e anuncia atendimento neurodivergente');
+ 'Dom responde em tom formal e anuncia atendimento exclusivo neurodivergente');
 $r=$f->handle(['name'=>'Eidison','step'=>'menu'],'você tem horário disponível?','');
-ok(str_contains(implode(' ',$r['messages']),'Temos sim')
+ok(str_contains(implode(' ',$r['messages']),'Temos disponibilidade')
  &&str_contains(implode(' ',$r['messages']),'catálogo'),'tem horário? oferece catálogo');
 $r=$f->handle(['name'=>'Eidison','step'=>'menu'],'tem algum café ou bebida disponível na barbearia?','');
 $msgB=implode(' ',$r['messages']);
@@ -321,15 +322,15 @@ ok(str_contains(implode(' ',$r['messages']),'Cappuccino')
  &&str_contains(implode(' ',$r['messages']),'R$'),'cardápio de bebidas com preços');
 $stockB=(int)$p->query('SELECT stock FROM drinks WHERE id=2')->fetchColumn();
 $r=$f->handle(['name'=>'Eidison','phone'=>'81988887777','step'=>'bebidas'],'','drink:2');
-ok(str_contains(implode(' ',$r['messages']),'Anotado')
+ok(str_contains(implode(' ',$r['messages']),'Registrado')
  &&(int)$p->query('SELECT stock FROM drinks WHERE id=2')->fetchColumn()===$stockB-1,
  'bebida anotada baixa estoque');
 $r=$f->handle(['name'=>'Eidison','step'=>'menu'],'meu filho é autista, vocês atendem criança neurodivergente?','');
 $msgA=implode(' ',$r['messages']);
-ok(str_contains($msgA,'treinamento')&&str_contains($msgA,'neurodivergentes')
+ok(str_contains($msgA,'treinada')&&str_contains($msgA,'neurodivergentes')
  &&str_contains($msgA,'bem-vindo'),'acessibilidade: treinamento neurodivergente');
 $r=$f->handle($r['state'],'','crianca_neuro');
-ok(str_contains(implode(' ',$r['messages']),'sem medo')
+ok(str_contains(implode(' ',$r['messages']),'tranquilidade')
  &&str_contains(implode(' ',$r['messages']),'ritmo')||str_contains(implode(' ',$r['messages']),'confortável'),
  'criança neuro: atendimento no ritmo dela');
 ok(str_contains($idx,'access-badge access-badge-hero')&&str_contains($idx,'neurodivergentes')
@@ -350,9 +351,9 @@ ok(str_contains($css,'.access-badge-hero{position:absolute;z-index:5;top:1rem;ri
  &&str_contains($css,'.access-sign-foot{width:52px}')&&str_contains($css,'.access-sign-sm{width:42px}')
  &&str_contains($css,'min(235px,66vw)'),'laço em destaque abaixo de Falar com o Dom, maior no desktop e mobile');
 $dbSrc=file_get_contents(__DIR__.'/../src/Models/Db.php');
-ok(str_contains($dbSrc,'atendemos crianças neurodivergentes')
- &&str_contains($dbSrc,"'seed_version','5'"),
- 'boas-vindas do Dom anunciam atendimento neurodivergente (seed+migração v5)');
+ok(str_contains($dbSrc,'atendimento exclusivo a crianças neurodivergentes')
+ &&str_contains($dbSrc,"'seed_version','6'"),
+ 'boas-vindas do Dom anunciam atendimento exclusivo neurodivergente (seed+migração v6)');
 ok(str_contains($idx,'data-choice')&&str_contains($chat,'dataset.choice'),
  'botões do site abrem o Dom já no assunto');
 // lembrete: pede, confirma, persiste, dispara quando vence
@@ -363,10 +364,10 @@ $p->prepare("INSERT OR IGNORE INTO clients(name,phone,tags) VALUES('Lembrado','8
 $vrL=verifyState($f,'Lembrado','81933332222');
 $r=$f->handle(array_merge($vrL['state'],['step'=>'menu']),
  'tem como avisar quando estiver faltando pouco pra minha vaga?','');
-ok(str_contains(implode(' ',$r['messages']),'Posso sim')
+ok(str_contains(implode(' ',$r['messages']),'Certamente')
  &&in_array('lembrete:30',array_column($r['options'],'value')),'lembrete: Dom confirma e pergunta antecedência');
 $r=$f->handle($r['state'],'','lembrete:30');
-ok(str_contains(implode(' ',$r['messages']),'Pode deixar comigo'),'lembrete confirmado pelo Dom');
+ok(str_contains(implode(' ',$r['messages']),'lembrete foi registrado'),'lembrete confirmado pelo Dom');
 ok((int)$p->query("SELECT COUNT(*) FROM reminders WHERE phone='81933332222' AND minutes_before=30 AND status='pendente'")->fetchColumn()===1,
  'lembrete persiste ligado à vaga');
 $whenL=strtotime($dayL.' 10:00');
@@ -387,8 +388,8 @@ ok((int)$p->query("SELECT COUNT(*) FROM reminders WHERE phone='81922221111' AND 
 ok(in_array('lembrete',array_column($r['options'],'value')),'pós-agendamento oferece lembrete');
 // papo do dia a dia da teia
 foreach([['aceita pix?','Pix'],['tem estacionamento?','estacionamento'],['tem wifi?','Wi-Fi'],
- ['posso levar acompanhante?','acompanhante'],['vou atrasar um pouco','10 minutos'],
- ['é minha primeira vez','Primeira vez'],['tenho alergia a produto','hipoalergênicos']] as [$q,$needle]){
+ ['posso levar acompanhante?','Acompanhantes são bem-vindos'],['vou atrasar um pouco','10 minutos'],
+ ['é minha primeira vez','primeira vez'],['tenho alergia a produto','hipoalergênicos']] as [$q,$needle]){
  $r=$f->handle(['name'=>'E','step'=>'menu'],$q,'');
  ok(str_contains(implode(' ',$r['messages']),$needle),"teia responde: $q"); }
 // edição da teia nos blocos novos obedece + migração não sobrescreve
@@ -396,7 +397,7 @@ $p->prepare("UPDATE flow_nodes SET message='Bebida editada na teia, {nome}!' WHE
 Db::migrate($p);
 $r=$f->handle(['name'=>'Zé','step'=>'menu'],'tem bebida?','');
 ok(str_contains(implode(' ',$r['messages']),'Bebida editada na teia'),'bloco novo obedece edição da teia');
-ok($p->query("SELECT value FROM meta WHERE key='seed_version'")->fetchColumn()==='5','migração v5 registrada');
+ok($p->query("SELECT value FROM meta WHERE key='seed_version'")->fetchColumn()==='6','migração v6 registrada');
 ok(str_contains($idx,'/api/lembretes/disparar')&&str_contains($idx,'Lembretes da vaga'),
  'painel mostra e dispara lembretes');
 
@@ -456,7 +457,7 @@ ok(str_contains($txtWa,'Nome: Ana & Bia')&&str_contains($txtWa,'Serviço: Corte'
 ok(str_starts_with($wa['url']??'','https://wa.me/'.$cfgWa['whatsapp'].'?text=')
  &&str_contains($wa['url'],'%0A')&&str_contains($wa['url'],'%26')&&!str_contains($wa['url'],' '),
  'WhatsApp: número do config.php e mensagem codificada');
-ok(str_contains(implode(' ',$r['messages']),'pressionar enviar'),'WhatsApp: avisa que cliente ainda pressiona enviar');
+ok(str_contains(implode(' ',$r['messages']),'mensagem preparada para envio'),'WhatsApp: avisa que cliente ainda pressiona enviar');
 $rDup=$f->handle($stWa,'','confirm_yes');
 ok(empty($rDup['actions'])&&(int)$p->query('SELECT COUNT(*) FROM appointments')->fetchColumn()===$countWa+1,
  'WhatsApp: repetir confirmação não duplica reserva nem gera resumo');
@@ -563,8 +564,8 @@ ok(str_contains(implode(' ',$r['messages']),'Muitos códigos')
 
 // nome: pergunta nova, frase/pedido não vira nome (print 19/12 04:47)
 $r=$f->handle([],'','');
-ok(str_contains(implode(' ',$r['messages']),'Como posso te chamar?')
- &&!str_contains(implode(' ',$r['messages']),'como tu se chama'),'Dom pergunta "Como posso te chamar?"');
+ok(str_contains(implode(' ',$r['messages']),'Como posso chamar você?')
+ &&!str_contains(implode(' ',$r['messages']),'como tu se chama'),'Dom pergunta "Como posso chamar você?"');
 $r=$f->handle(['step'=>'name'],'Me indique o melhor corte','');
 ok(empty($r['state']['name'])&&($r['state']['step']??'')==='quiz1'
  &&!str_contains(implode(' ',$r['messages']),'Prazer, Me Indique'),
@@ -585,5 +586,26 @@ ok(($r['state']['name']??'')==='Eidison'&&($r['state']['step']??'')==='phone','n
 $cfgZero=require dirname(__DIR__).'/config.php';
 ok(($cfgZero['whatsapp']??'')==='5581000000000','WhatsApp demonstrativo é 81 000000000 (fictício)');
 
+
+// tom formal de luxo: site, Dom e migração v6 do banco já publicado
+$idxFormal=file_get_contents(__DIR__.'/../public/index.php');
+$layFormal=file_get_contents(__DIR__.'/../views/layout.php');
+ok(str_contains($idxFormal,'Seu estilo, <strong>conduzido com excelência</strong>')
+ &&str_contains($idxFormal,'Estou à disposição')&&!str_contains($idxFormal,'Teu estilo')
+ &&!str_contains($idxFormal,'no papo')&&str_contains($layFormal,'Conversar com o Dom'),
+ 'site em tom formal de luxo, sem tu/teu/no papo');
+$r=$f->handle(['name'=>'Eidison','step'=>'menu'],'tudo bem?','');
+ok(!str_contains(implode(' ',$r['messages']),'campeão')
+ &&!str_contains(implode(' ',$r['messages']),'Bora')
+ &&str_contains(implode(' ',$r['messages']),'Estou muito bem'),
+ 'Dom sem campeão/bora em conversa informal do cliente');
+$p->prepare("UPDATE flow_nodes SET message='E aí, {nome}, beleza? 👋 Como é que eu posso te ajudar hoje? Ah, e aqui a gente atende crianças neurodivergentes 🧩 — equipe treinada, no ritmo da criança e com horário calmo.' WHERE slug='saudacao'")->execute();
+$p->prepare("INSERT OR REPLACE INTO flow_nodes(slug,type,title,message,options,x,y,custom,keywords) VALUES('formal-custom','conversa','Custom','E aí, beleza?', '[]',0,0,1,'formalcustom')")->execute();
+$p->prepare("INSERT OR REPLACE INTO meta(key,value) VALUES('seed_version','5')")->execute();
+Db::migrate($p);
+ok(str_contains((string)$p->query("SELECT message FROM flow_nodes WHERE slug='saudacao'")->fetchColumn(),'atendimento exclusivo')
+ &&$p->query("SELECT message FROM flow_nodes WHERE slug='formal-custom'")->fetchColumn()==='E aí, beleza?'
+ &&$p->query("SELECT value FROM meta WHERE key='seed_version'")->fetchColumn()==='6',
+ 'migração v6 formaliza padrão antigo e preserva bloco personalizado');
 
 echo "\n$pass passaram, $fail falharam\n";exit($fail?1:0);

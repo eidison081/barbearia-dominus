@@ -43,7 +43,7 @@ class Extras {
   $eta=0;
   foreach($rows as $i=>&$r){ $r['position']=$i+1; $r['eta_min']=$eta; $r['duration']=$dur[$r['service']]??40;
    $eta+=$r['duration'];
-   $r['alert']=$i===1?'Falta 1 pra ti! Prepara o estilo. ✂️':($i===0?'É a sua vez!':''); }
+   $r['alert']=$i===1?'Falta apenas um cliente antes do seu atendimento. ✂️':($i===0?'É a sua vez!':''); }
   unset($r);
   return $rows;
  }
@@ -73,7 +73,7 @@ class Extras {
    if(self::overlaps($p,$barber,$date,$time,$dur)) continue;
    $bq=$p->prepare('SELECT name FROM barbers WHERE id=?');$bq->execute([$barber]);
    $msg='🔔 Abriu vaga, '.$row['name'].'! '.date('d/m',strtotime($date)).' às '.$time.' com '.$bq->fetchColumn()
-     .'. Fala com o Dom pra fechar antes que outro pegue. (aviso demonstrativo no sistema)';
+     .'. Fale com o Dom para concluir a reserva. (aviso demonstrativo no sistema)';
    $p->prepare("UPDATE waitlist SET status='avisado',notified_at=?,notified_message=? WHERE id=?")
      ->execute([date('c'),$msg,$row['id']]);
    $p->prepare('INSERT INTO notifications(phone,name,type,message,created_at) VALUES(?,?,?,?,?)')
@@ -108,7 +108,7 @@ class Extras {
    if(!$peak||$v>$peak['v'])$peak=['day'=>$days[$d],'band'=>$band,'v'=>$v];
    if($d>0&&(!$weak||$v<$weak['v']))$weak=['day'=>$days[$d],'band'=>$band,'v'=>$v]; }
   return ['grid'=>$grid,'days'=>$days,'max'=>$max,'peak'=>$peak,'weak'=>$weak,
-   'suggestion'=>$weak?'Promoção relâmpago '.$weak['day'].' de '.$weak['band'].': Clube com −15% fora de pico pra encher a cadeira.':''];
+   'suggestion'=>$weak?'Condição especial '.$weak['day'].' de '.$weak['band'].': Clube com −15% fora dos horários de maior procura.':''];
  }
  /* Lembretes da vaga: vencidos viram aviso registrado no sistema
     (demo). Em produção, o mesmo disparo vai por WhatsApp/SMS. */
@@ -126,8 +126,8 @@ class Extras {
   foreach(self::dueReminders($p,$now) as $r){
    $bq=$p->prepare('SELECT name FROM barbers WHERE id=?');$bq->execute([(int)$r['barber_id']]);
    $msg='🔔 Lembrete Dominus, '.$r['name'].'! Faltam cerca de '.$r['minutes_before']
-    .' min pra tua vaga: hoje às '.$r['time'].' com '.$bq->fetchColumn()
-    .' (código '.$r['code'].'). Chega 5 min antes que o café é por nossa conta. ☕ (aviso demonstrativo no sistema)';
+    .' minutos para o seu horário: hoje às '.$r['time'].' com '.$bq->fetchColumn()
+    .' (código '.$r['code'].'). Recomendamos chegar cinco minutos antes; o café é cortesia da casa. ☕ (aviso demonstrativo no sistema)';
    $p->prepare('INSERT INTO notifications(phone,name,type,message,created_at) VALUES(?,?,?,?,?)')
     ->execute([$r['phone'],$r['name'],'lembrete',$msg,date('c')]);
    $p->prepare("UPDATE reminders SET status='enviado',sent_at=? WHERE id=? AND status='pendente'")

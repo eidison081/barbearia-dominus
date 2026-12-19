@@ -179,7 +179,7 @@ function react(p,internal){
     state.mode='idle';scheduleIdle();
   });
   var st=document.querySelector('#chat-status');
-  if(st)st.textContent=p==='dormir'?'dormindo… clica pra acordar':'online agora';
+  if(st)st.textContent=p==='dormir'?'em pausa… selecione para conversar':'online agora';
   if(p!=='dormir'){if(!internal)armSleep();}else clearTimeout(sleepTimer);
   return state;
 }

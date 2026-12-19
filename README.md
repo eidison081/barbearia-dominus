@@ -29,7 +29,7 @@ O banco SQLite é criado e populado automaticamente na primeira abertura.
 ## Roteiro de demonstração pro professor (3 minutos)
 1. (30s) Página: hero, serviços com preço, barbeiros, Clube e loja.
 2. (30s) Catálogo de cortes: filtra por estilo, abre um corte e clica em
-   **"Agendar esse corte"** — o Dom já sabe o corte. Ou digita no fluxo
+   **"Agendar este corte"** — o Dom já sabe o corte. Ou digita no fluxo
    **"quero um taper fade sábado"**, ou pede o quiz de 3 perguntas.
 3. (45s) Clica no Dom, digita **"quero cortar sábado de manhã"** — ele entende,
    mostra horários livres reais, confirma e gera código. Dom comemora animado.
@@ -82,13 +82,13 @@ A teia do fluxo virou uma verdadeira teia de aranha: **40 blocos** ligados
 (migração `seed_version=3`, idempotente — só adiciona, nunca sobrescreve
 edição feita na Teia). Novos ramos, todos editáveis na Teia e obedecidos
 pelo Dom na hora:
-- **Saudação**: "oi" → "E aí, {nome}, beleza? Como é que eu posso te ajudar hoje?"
+- **Saudação formal**: "oi" → "Olá, {nome}. É um prazer receber você na Dominus. Como posso ajudar você hoje?"
 - **Tem horário?** → "Temos sim! Quer que eu te mande o catálogo?" (catálogo/quiz/agendar)
 - **Bebidas da casa**: café, suco, água com e sem gás, energético, cappuccino
   e cerveja com e sem álcool — cardápio com preços (tabela `drinks`, 8 itens),
   pedido anotado pra visita com baixa de estoque; também na `/loja` e no painel.
 - **Acessibilidade 🧩**: equipe com treinamento para atender crianças
-  neurodivergentes, atendimento no ritmo da criança e horário calmo.
+  neurodivergentes, atendimento exclusivo, no ritmo da criança.
   Laço de quebra-cabeça colorido (`public/assets/img/laco-neurodivergente.webp`,
   fundo transparente) — no selo do hero, em tamanho grande na seção
   própria e no rodapé; botões abrem o Dom já no assunto (`data-choice`).
@@ -143,16 +143,16 @@ Suíte: `php tests/run.php` — 172 testes.
   rodapé e resumo do Dom.
 
 ### Roteiro rápido pro avaliador (agendamento + WhatsApp)
-1. Abre `/fluxo` (ou clica em **Falar com o Dom**), diz teu nome e WhatsApp.
+1. Abre `/fluxo` (ou clica em **Conversar com o Dom**), informe seu nome e WhatsApp.
 2. Digita **"quero um taper fade sábado de manhã"** (ou escolhe no catálogo/quiz).
 3. Escolhe barbeiro e um horário livre real; confere o valor fechado.
 4. Toca em **✅ Confirmar** — o Dom gera o código do agendamento.
 5. Toca em **ENVIAR RESUMO PELO WHATSAPP**: o WhatsApp abre em nova aba com
    nome, serviço, corte, barbeiro, data, horário, valor e código já escritos.
    (Na demo o número é fictício; em produção, basta trocar em `config.php`.)
-Suíte: `php tests/run.php` — 203 testes.
+Suíte: `php tests/run.php` — 206 testes.
 
-O Dom pergunta **"Como posso te chamar?"** e só aceita nome de verdade
+O Dom pergunta **"Como posso chamar você?"** e só aceita nome de verdade
 (1–3 palavras): frase/pedido digitado nessa etapa ("me indique o melhor
 corte") cai na intenção certa (quiz/agendamento) em vez de virar o nome
 do cliente.
