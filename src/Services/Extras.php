@@ -154,4 +154,49 @@ class Extras {
    'ticket'=>$n?round($rev/$n,2):0,'byDay'=>$byDay,'topBarber'=>$topBarber,
    'topService'=>$topService,'today'=>$todayRev,'todayDate'=>$today,'commissionToday'=>round($todayRev*0.40,2)];
  }
+
+ public static function parseMoneyCents($v): ?int {
+  if(is_int($v)||is_float($v)){ $c=(int)round($v*100); return ($c>=0&&$c<=10000000)?$c:null; }
+  $s=trim((string)$v); if($s===''||preg_match('/^-/',$s)) return null;
+  $s=str_replace(['R$',' '],'',$s);
+  if(preg_match('/^\d+$/',$s)) $c=(int)$s*100;
+  elseif(preg_match('/^\d+,\d{1,2}$/',$s)){ [$a,$b]=explode(',',$s); $c=(int)$a*100+(int)str_pad($b,2,'0'); }
+  elseif(preg_match('/^\d{1,3}(\.\d{3})+(,\d{1,2})?$/',$s)){ $s=str_replace('.','',$s); [$a,$b]=array_pad(explode(',',$s),2,'0'); $c=(int)$a*100+(int)str_pad($b,2,'0'); }
+  elseif(preg_match('/^\d+\.\d{1,2}$/',$s)){ [$a,$b]=explode('.',$s); $c=(int)$a*100+(int)str_pad($b,2,'0'); }
+  else return null;
+  return ($c>=0&&$c<=10000000)?$c:null; }
+ public static function rateLimit(PDO $p,string $bucket,int $limit,int $window=60,?int $now=null): bool {
+  $now=$now?:time(); $key=hash('sha256',$bucket);
+  $p->exec('BEGIN IMMEDIATE');
+  try{ $q=$p->prepare('SELECT hits,window_start FROM rate_limits WHERE bucket=?');$q->execute([$key]);$r=$q->fetch();
+   if(!$r||$now-(int)$r['window_start']>=$window){ $p->prepare('INSERT INTO rate_limits(bucket,hits,window_start) VALUES(?,1,?) ON CONFLICT(bucket) DO UPDATE SET hits=1,window_start=excluded.window_start')->execute([$key,$now]); $ok=true; }
+   elseif((int)$r['hits']>=$limit){ $ok=false; }
+   else{ $p->prepare('UPDATE rate_limits SET hits=hits+1 WHERE bucket=?')->execute([$key]); $ok=true; }
+   $p->exec('COMMIT'); return $ok;
+  }catch(\Throwable $e){ $p->exec('ROLLBACK'); throw $e; } }
+ public static function stripImageMetadata(string $bin,string $mime): string {
+  if($mime==='image/jpeg'&&str_starts_with($bin,"\xFF\xD8")){
+   $out="\xFF\xD8"; $i=2; $len=strlen($bin);
+   while($i+4<=$len){ if($bin[$i]!=="\xFF"){ return $bin; } $marker=ord($bin[$i+1]);
+    if($marker===0xDA){ return $out.substr($bin,$i); }
+    $segLen=(ord($bin[$i+2])<<8)+ord($bin[$i+3]); if($segLen<2||$i+2+$segLen>$len) return $bin;
+    // APP1..APP15 (EXIF/XMP) e COM saem; APP0/JFIF fica
+    if(!(($marker>=0xE1&&$marker<=0xEF)||$marker===0xFE)) $out.=substr($bin,$i,2+$segLen);
+    $i+=2+$segLen; }
+   return $out; }
+  if($mime==='image/png'&&str_starts_with($bin,"\x89PNG\r\n\x1a\n")){
+   $out=substr($bin,0,8); $i=8; $len=strlen($bin);
+   while($i+12<=$len){ $n=unpack('N',substr($bin,$i,4))[1]; $type=substr($bin,$i+4,4);
+    if($i+12+$n>$len) return $bin;
+    if(!in_array($type,['eXIf','tEXt','iTXt','zTXt','tIME'],true)) $out.=substr($bin,$i,12+$n);
+    $i+=12+$n; if($type==='IEND') break; }
+   return $out; }
+  if($mime==='image/webp'&&str_starts_with($bin,'RIFF')&&substr($bin,8,4)==='WEBP'){
+   $chunks=''; $i=12; $len=strlen($bin);
+   while($i+8<=$len){ $type=substr($bin,$i,4); $n=unpack('V',substr($bin,$i+4,4))[1]; $total=8+$n+($n%2);
+    if($i+$total>$len) return $bin;
+    if(!in_array($type,['EXIF','XMP '],true)) $chunks.=substr($bin,$i,$total);
+    $i+=$total; }
+   return 'RIFF'.pack('V',4+strlen($chunks)).'WEBP'.$chunks; }
+  return $bin; }
 }

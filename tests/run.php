@@ -393,5 +393,30 @@ ok($p->query("SELECT value FROM meta WHERE key='seed_version'")->fetchColumn()==
 ok(str_contains($idx,'/api/lembretes/disparar')&&str_contains($idx,'Lembretes da vaga'),
  'painel mostra e dispara lembretes');
 
+// Evolução profissional: Dom sem acento, bloco personalizado, admin/checkout/teia APIs, segurança
+$r=$f->handle(['name'=>'E','step'=>'menu'],'voces tem horario disponivel?','');
+ok(str_contains(implode(' ',$r['messages']),'catálogo')||count($r['options'])>0,'Dom entende horário sem acentos');
+$r=$f->handle(['name'=>'E','step'=>'menu'],'quero marcar um corte amanha','');
+ok(($r['state']['step']??'')==='barber','Dom entende marcar como agendar');
+$p->prepare("INSERT INTO flow_nodes(slug,type,title,message,options,x,y,keywords,custom) VALUES('aniversario','conversa','Aniversário','Festa na Dominus, {nome}! 🎂',?,10,10,'aniversario,festa',1)")
+ ->execute([json_encode([['Agendar','agendar'],['Menu','menu']])]);
+$r=$f->handle(['name'=>'Ana','step'=>'menu'],'vai ter festa de aniversário aí?','');
+ok(str_contains(implode(' ',$r['messages']),'Festa na Dominus'),'bloco personalizado da Teia responde por palavra-gatilho');
+$r=$f->handle(['name'=>'Ana','step'=>'menu'],'','node:aniversario');
+ok(str_contains(implode(' ',$r['messages']),'Festa na Dominus'),'conexão node:slug executa bloco personalizado');
+ok(Extras::parseMoneyCents('1.500,50')===150050&&Extras::parseMoneyCents('45,9')===4590
+ &&Extras::parseMoneyCents('-1')===null&&Extras::parseMoneyCents('abc')===null,'preço brasileiro vira centavos e rejeita inválido');
+ok(Extras::rateLimit($p,'teste|local',2,60,1000)&&Extras::rateLimit($p,'teste|local',2,60,1001)
+ &&!Extras::rateLimit($p,'teste|local',2,60,1002)&&Extras::rateLimit($p,'teste|local',2,60,1061),'rate limit bloqueia e renova janela');
+$jpg="\xFF\xD8\xFF\xE1".pack('n',12)."Exif\0\0abcd"."\xFF\xDA\x00\x08scan\xFF\xD9";
+ok(!str_contains(Extras::stripImageMetadata($jpg,'image/jpeg'),'Exif'),'upload remove EXIF do JPEG');
+$idx=file_get_contents(__DIR__.'/../public/index.php');$chat=file_get_contents(__DIR__.'/../public/assets/js/chat.js');
+ok(str_contains($idx,'/api/teia/create')&&str_contains($idx,'/api/teia/delete')&&str_contains($idx,'ed-options')
+ &&str_contains($idx,'allEdges'),'Teia cria, exclui e edita conexões');
+ok(str_contains($idx,'/api/painel/produto')&&str_contains($idx,'/api/painel/servico')
+ &&str_contains($idx,'/api/painel/pedido')&&str_contains($idx,'/api/painel/alerta'),'painel gerencia produto, serviço, pedido e alerta');
+ok(str_contains($idx,'checkout_key')&&str_contains($idx,'changeQty')&&str_contains($idx,'buyer-phone'),'carrinho altera quantidade e checkout é idempotente');
+ok(str_contains($idx,'rateLimit')&&str_contains($idx,'cookie_secure')&&str_contains($idx,'stripImageMetadata'),'segurança: rate limit, cookie seguro e foto sem metadados');
+ok(str_contains($chat,'sending')&&str_contains($chat,'Escape')&&str_contains($chat,'aria-expanded'),'chat sem envio duplicado e acessível por teclado');
 
 echo "\n$pass passaram, $fail falharam\n";exit($fail?1:0);

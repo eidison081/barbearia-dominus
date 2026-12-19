@@ -13,7 +13,9 @@ header("Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-i
    da própria página; professor não digita senha nem código. */
 if(session_status()!==PHP_SESSION_ACTIVE){
  $sp=session_save_path(); if(!$sp||!is_dir($sp)||!is_writable($sp)) session_save_path(sys_get_temp_dir());
- session_start(['cookie_httponly'=>true,'cookie_samesite'=>'Lax']); }
+ ini_set('session.use_strict_mode','1');
+ session_start(['cookie_httponly'=>true,'cookie_samesite'=>'Lax','cookie_path'=>'/',
+  'cookie_secure'=>!empty($_SERVER['HTTPS'])&&$_SERVER['HTTPS']!=='off']); }
 if(empty($_SESSION['csrf'])) $_SESSION['csrf']=bin2hex(random_bytes(32));
 $GLOBALS['csrf']=$_SESSION['csrf'];
 require dirname(__DIR__).'/views/layout.php';
@@ -32,6 +34,10 @@ if(!empty($_SERVER['HTTP_ORIGIN'])){
  $sameOrigin=Extras::sameOrigin($_SERVER['HTTP_ORIGIN'],$_SERVER['HTTP_HOST']??'',$scheme); }
 if(str_starts_with($uri,'/api/')&&$method==='POST'&&(!$csrfOk||!$sameOrigin)){
  $json(['ok'=>false,'error'=>'Sessão expirada. Recarrega a página e tenta de novo.'],403); exit; }
+if(str_starts_with($uri,'/api/')&&$method==='POST'){
+ $bucket=$uri.'|'.($_SERVER['REMOTE_ADDR']??'local');
+ $limit=in_array($uri,['/api/checkout','/api/avaliar','/api/fila'],true)?30:180;
+ if(!Extras::rateLimit($p,$bucket,$limit,60)){ $json(['ok'=>false,'error'=>'Muitas tentativas seguidas. Respira 1 minutinho e tenta de novo.'],429); exit; } }
 $timesAll=['09:00','10:00','11:00','13:00','14:00','15:00','16:00','17:00','18:00','19:00'];
 $validDate=function($date){ if(!is_string($date))return false;
  $d=DateTime::createFromFormat('Y-m-d',$date);
@@ -44,15 +50,48 @@ if($uri==='/api/flow'){ if($method!=='POST'){$json(['ok'=>false],405);exit;}
   mb_substr((string)($body['choice']??''),0,80));
  if($flow->isVerified($result['state'])) $_SESSION['verified_phone']=$result['state']['verified_phone'];
  $json($result); exit; }
-if($uri==='/api/teia'){ $json(['nodes'=>$p->query('SELECT slug,type,title,message,options,x,y,passes,clicks FROM flow_nodes')->fetchAll(),
+if($uri==='/api/teia'){ $json(['nodes'=>$p->query('SELECT slug,type,title,message,options,x,y,passes,clicks,COALESCE(keywords,"") keywords,COALESCE(custom,0) custom FROM flow_nodes')->fetchAll(),
  'versions'=>$p->query('SELECT id,label,created_at FROM flow_versions ORDER BY id DESC LIMIT 20')->fetchAll()]); exit; }
-if($uri==='/api/teia/save'){ $slug=(string)($body['slug']??''); $msg=trim((string)($body['message']??''));
- $exists=$p->prepare('SELECT COUNT(*) FROM flow_nodes WHERE slug=?');$exists->execute([$slug]);
- if($method!=='POST'||!(int)$exists->fetchColumn()||$msg===''||mb_strlen($msg)>1000){
-  $json(['ok'=>false,'error'=>'Bloco ou mensagem inválida (não salva vazio).'],422);exit;}
+if($uri==='/api/teia/save'||$uri==='/api/teia/create'||$uri==='/api/teia/delete'){
+ if($method!=='POST'){$json(['ok'=>false],405);exit;}
+ $slug=mb_strtolower(trim((string)($body['slug']??'')));
+ if($uri==='/api/teia/delete'){
+  $q=$p->prepare('SELECT custom FROM flow_nodes WHERE slug=?');$q->execute([$slug]);$row=$q->fetch();
+  if(!$row||!(int)$row['custom']){$json(['ok'=>false,'error'=>'Só bloco criado por ti pode ser excluído; os da casa ficam.'],422);exit;}
+  $nodes=$p->query('SELECT * FROM flow_nodes')->fetchAll();
+  $p->prepare('INSERT INTO flow_versions(label,snapshot,created_at) VALUES(?,?,?)')->execute(['Antes de excluir '.$slug,json_encode($nodes,JSON_UNESCAPED_UNICODE),date('c')]);
+  $p->prepare('DELETE FROM flow_nodes WHERE slug=? AND custom=1')->execute([$slug]);
+  $json(['ok'=>true]);exit; }
+ $msg=trim((string)($body['message']??'')); $title=mb_substr(trim((string)($body['title']??'')),0,80);
+ $keywords=mb_substr(trim((string)($body['keywords']??'')),0,300);
+ $optionsRaw=$body['options']??null; $options=null;
+ if(is_string($optionsRaw)){ $options=[];
+  foreach(preg_split('/\R/',$optionsRaw) as $line){ $line=trim($line); if($line==='')continue;
+   $parts=array_map('trim',explode('|',$line,2));
+   if(count($parts)!==2||$parts[0]===''||mb_strlen($parts[0])>80||!preg_match('/^[a-z0-9_:\/-]{1,80}$/i',$parts[1])){
+    $json(['ok'=>false,'error'=>'Opção inválida. Usa uma por linha: Rótulo | destino'],422);exit; }
+   if(str_starts_with($parts[1],'node:')){ $tq=$p->prepare('SELECT COUNT(*) FROM flow_nodes WHERE slug=?');$tq->execute([substr($parts[1],5)]);
+    if(!(int)$tq->fetchColumn()&&substr($parts[1],5)!==$slug){$json(['ok'=>false,'error'=>'Destino de bloco não existe: '.$parts[1]],422);exit;} }
+   $options[]=[$parts[0],$parts[1]]; }
+  if(count($options)>12){$json(['ok'=>false,'error'=>'Máximo 12 opções por bloco.'],422);exit;} }
+ if($msg===''||mb_strlen($msg)>1000){$json(['ok'=>false,'error'=>'Mensagem inválida (não salva vazio).'],422);exit;}
  $nodes=$p->query('SELECT * FROM flow_nodes')->fetchAll();
+ if($uri==='/api/teia/create'){
+  if(!preg_match('/^[a-z0-9-]{3,50}$/',$slug)||$title===''||$keywords===''){
+   $json(['ok'=>false,'error'=>'Novo bloco precisa slug (a-z,0-9,-), título e palavras-gatilho.'],422);exit; }
+  $exists=$p->prepare('SELECT COUNT(*) FROM flow_nodes WHERE slug=?');$exists->execute([$slug]);
+  if((int)$exists->fetchColumn()){$json(['ok'=>false,'error'=>'Já existe bloco com esse slug.'],422);exit;}
+  $p->prepare('INSERT INTO flow_versions(label,snapshot,created_at) VALUES(?,?,?)')->execute(['Antes de criar '.$slug,json_encode($nodes,JSON_UNESCAPED_UNICODE),date('c')]);
+  $p->prepare('INSERT INTO flow_nodes(slug,type,title,message,options,x,y,keywords,custom) VALUES(?,?,?,?,?,?,?,?,1)')
+   ->execute([$slug,'conversa',$title,$msg,json_encode($options?:[['Voltar ao menu','menu']],JSON_UNESCAPED_UNICODE),120,120,$keywords]);
+  $json(['ok'=>true,'slug'=>$slug]);exit; }
+ $exists=$p->prepare('SELECT * FROM flow_nodes WHERE slug=?');$exists->execute([$slug]);$cur=$exists->fetch();
+ if(!$cur){$json(['ok'=>false,'error'=>'Bloco não encontrado.'],422);exit;}
  $p->prepare('INSERT INTO flow_versions(label,snapshot,created_at) VALUES(?,?,?)')->execute(['Antes de editar '.$slug,json_encode($nodes,JSON_UNESCAPED_UNICODE),date('c')]);
- $p->prepare('UPDATE flow_nodes SET message=? WHERE slug=?')->execute([$msg,$slug]); $json(['ok'=>true]); exit; }
+ $p->prepare('UPDATE flow_nodes SET message=?,title=?,keywords=?,options=? WHERE slug=?')
+  ->execute([$msg,$title!==''?$title:$cur['title'],$keywords,
+   $options===null?$cur['options']:json_encode($options,JSON_UNESCAPED_UNICODE),$slug]);
+ $json(['ok'=>true]); exit; }
 if($uri==='/api/teia/pos'){ $slug=(string)($body['slug']??'');
  if($method!=='POST'||!is_numeric($body['x']??null)||!is_numeric($body['y']??null)){$json(['ok'=>false],422);exit;}
  $p->prepare('UPDATE flow_nodes SET x=?,y=? WHERE slug=?')
@@ -74,20 +113,62 @@ if($uri==='/api/checkout'){ if($method!=='POST'){$json(['ok'=>false],405);exit;}
   $want[$id]=($want[$id]??0)+(int)$qty; if($want[$id]>10){$json(['ok'=>false,'error'=>'Máximo 10 por produto.'],422);exit;} }
  $name=mb_substr(trim((string)($body['name']??'Cliente')),0,60)?:'Cliente';
  $phone=preg_replace('/\D/','',(string)($body['phone']??''));
- $total=0;$lines=[];$code=Extras::uniqueCode($p,'PED-','orders');
+ if($phone!==''&&(strlen($phone)<10||strlen($phone)>13)){$json(['ok'=>false,'error'=>'WhatsApp inválido (DDD + número).'],422);exit;}
+ $checkoutKey=trim((string)($body['checkout_key']??''));
+ if($checkoutKey!==''&&!preg_match('/^[A-Za-z0-9-]{16,80}$/',$checkoutKey)){$json(['ok'=>false,'error'=>'Chave do pedido inválida.'],422);exit;}
+ if($checkoutKey!==''){ $eq=$p->prepare('SELECT code,total FROM orders WHERE checkout_key=?');$eq->execute([$checkoutKey]);$existing=$eq->fetch();
+  if($existing){$json(['ok'=>true,'code'=>$existing['code'],'total'=>(float)$existing['total'],'duplicate'=>true]);exit;} }
+ $totalCents=0;$lines=[];$code=Extras::uniqueCode($p,'PED-','orders');
  $p->exec('BEGIN IMMEDIATE');
  try{
   foreach($want as $id=>$qty){ $q=$p->prepare('SELECT * FROM products WHERE id=?');$q->execute([$id]);$pr=$q->fetch();
    if(!$pr){$p->exec('ROLLBACK');$json(['ok'=>false,'error'=>'Produto não encontrado.'],422);exit;}
    $u=$p->prepare('UPDATE products SET stock=stock-? WHERE id=? AND stock>=?');$u->execute([$qty,$id,$qty]);
    if($u->rowCount()===0){$p->exec('ROLLBACK');$json(['ok'=>false,'error'=>'Estoque insuficiente: '.$pr['name']],422);exit;}
-   $total+=(float)$pr['price']*$qty;
+   $totalCents+=(int)round((float)$pr['price']*100)*$qty;
    $lines[]=['id'=>(int)$pr['id'],'name'=>$pr['name'],'qty'=>$qty,'price'=>(float)$pr['price']]; }
-  $p->prepare('INSERT INTO orders(code,client_name,phone,items,total,created_at) VALUES(?,?,?,?,?,?)')
-   ->execute([$code,$name,$phone,json_encode($lines,JSON_UNESCAPED_UNICODE),$total,date('c')]);
+  $total=$totalCents/100;
+  $p->prepare('INSERT INTO orders(code,client_name,phone,items,total,created_at,checkout_key) VALUES(?,?,?,?,?,?,?)')
+   ->execute([$code,$name,$phone,json_encode($lines,JSON_UNESCAPED_UNICODE),$total,date('c'),$checkoutKey!==''?$checkoutKey:null]);
   $p->exec('COMMIT');
  }catch(Throwable $ex){ $p->exec('ROLLBACK'); $json(['ok'=>false,'error'=>'Não deu pra fechar agora. Tenta de novo.'],500); exit; }
  $json(['ok'=>true,'code'=>$code,'total'=>$total]); exit; }
+
+
+if(str_starts_with($uri,'/api/painel/')&&in_array($uri,['/api/painel/produto','/api/painel/servico','/api/painel/pedido','/api/painel/alerta'],true)){
+ if($method!=='POST'){$json(['ok'=>false],405);exit;}
+ if($uri==='/api/painel/produto'){ $id=(int)($body['id']??0); $cents=Extras::parseMoneyCents($body['price']??'');
+  $stock=$body['stock']??null;
+  if($id<=0||$cents===null||!is_numeric($stock)||(int)$stock!=$stock||(int)$stock<0||(int)$stock>9999){
+   $json(['ok'=>false,'error'=>'Produto: preço ou estoque inválido.'],422);exit; }
+  $u=$p->prepare('UPDATE products SET price=?,stock=? WHERE id=?');$u->execute([$cents/100,(int)$stock,$id]);
+  if(!$u->rowCount()){$json(['ok'=>false,'error'=>'Produto não encontrado.'],404);exit;}
+  $json(['ok'=>true]);exit; }
+ if($uri==='/api/painel/servico'){ $id=(int)($body['id']??0); $cents=Extras::parseMoneyCents($body['price']??'');
+  $duration=$body['duration']??null;
+  if($id<=0||$cents===null||$cents<=0||!is_numeric($duration)||(int)$duration!=$duration||(int)$duration<10||(int)$duration>240){
+   $json(['ok'=>false,'error'=>'Serviço: preço ou duração inválida (10–240 min).'],422);exit; }
+  $u=$p->prepare('UPDATE services SET price=?,duration=? WHERE id=?');$u->execute([$cents/100,(int)$duration,$id]);
+  if(!$u->rowCount()){$json(['ok'=>false,'error'=>'Serviço não encontrado.'],404);exit;}
+  $json(['ok'=>true]);exit; }
+ if($uri==='/api/painel/pedido'){ $id=(int)($body['id']??0); $status=(string)($body['status']??'');
+  $allowed=['separando'=>['pronto','cancelado'],'pronto'=>['entregue','cancelado'],'entregue'=>[],'cancelado'=>[]];
+  $q=$p->prepare('SELECT * FROM orders WHERE id=?');$q->execute([$id]);$order=$q->fetch();
+  if(!$order){$json(['ok'=>false,'error'=>'Pedido não encontrado.'],404);exit;}
+  if(!in_array($status,$allowed[$order['status']]??[],true)){
+   $json(['ok'=>false,'error'=>'Transição de pedido inválida: '.$order['status'].' → '.$status],422);exit; }
+  $p->exec('BEGIN IMMEDIATE');
+  try{ $u=$p->prepare('UPDATE orders SET status=? WHERE id=? AND status=?');$u->execute([$status,$id,$order['status']]);
+   if($u->rowCount()===0) throw new RuntimeException('status mudou');
+   if($status==='cancelado'){ foreach(json_decode($order['items'],true)?:[] as $it){
+     if(!empty($it['drink'])) $p->prepare('UPDATE drinks SET stock=stock+? WHERE id=?')->execute([(int)$it['qty'],(int)$it['id']]);
+     else $p->prepare('UPDATE products SET stock=stock+? WHERE id=?')->execute([(int)$it['qty'],(int)$it['id']]); } }
+   $p->exec('COMMIT');
+  }catch(Throwable $ex){ $p->exec('ROLLBACK'); $json(['ok'=>false,'error'=>'Não deu pra atualizar o pedido.'],409);exit; }
+  $json(['ok'=>true]);exit; }
+ $id=(int)($body['id']??0);
+ $u=$p->prepare('UPDATE alerts SET resolved=1 WHERE id=? AND resolved=0');$u->execute([$id]);
+ $json(['ok'=>true,'resolved'=>$u->rowCount()>0]);exit; }
 
 if($uri==='/api/avisos'){ $phone=preg_replace('/\D/','',(string)($_GET['phone']??''));
  if(strlen($phone)<10){$json(['ok'=>false,'error'=>'Telefone inválido'],422);exit;}
@@ -169,7 +250,9 @@ if($uri==='/api/avaliar'){ if($method!=='POST'){$json(['ok'=>false],405);exit;}
    $json(['ok'=>false,'error'=>'Foto inválida ou grande demais (máx. 2 MB).'],422);exit;}
   $dir=dirname(__DIR__).'/storage/uploads';@mkdir($dir,0775,true);
   $fn='aval-'.date('YmdHis').'-'.bin2hex(random_bytes(6)).'.'.$mimeOk[$info['mime']];
-  file_put_contents($dir.'/'.$fn,$bin);$photo='/uploads/'.$fn; }
+  $bin=Extras::stripImageMetadata($bin,$info['mime']);
+  if(file_put_contents($dir.'/'.$fn,$bin)===false){$json(['ok'=>false,'error'=>'Não deu pra guardar a foto agora.'],500);exit;}
+  $photo='/uploads/'.$fn; }
  $p->prepare('INSERT INTO ratings(name,stars,comment,created_at,photo,cut_name) VALUES(?,?,?,?,?,?)')
   ->execute([$name,$stars,$comment,date('c'),$photo,$cutName]);
  if($stars<=2)$p->prepare('INSERT INTO alerts(type,message,created_at) VALUES(?,?,?)')
@@ -472,12 +555,12 @@ if($uri==='/loja'){ head('Loja'); ?><section class="shop-hero"><div class="wrap"
 <section class="blk shop-page"><div class="split shop-split"><img class="shop-photo tilt-l" src="/assets/img/loja.webp" srcset="/assets/img/loja-960.webp 960w, /assets/img/loja.webp 1400w" sizes="(max-width:900px) 100vw, 50vw" width="1400" height="788" loading="lazy" decoding="async" alt="Prateleira de produtos Dominus">
 <div>
 <div class="card"><h3>🛒 Carrinho</h3><div id="cart">Vazio por enquanto.</div>
-<p><input id="buyer" placeholder="Teu nome" aria-label="Teu nome"></p>
+<p><input id="buyer" placeholder="Teu nome" aria-label="Teu nome" autocomplete="name"></p><p><input id="buyer-phone" placeholder="WhatsApp (opcional)" aria-label="WhatsApp opcional" inputmode="tel" autocomplete="tel"></p>
 <button class="btn gold" id="checkout">Fechar pedido</button><p id="cart-msg" role="status"></p></div></div></div>
 <div class="shelf shelf-all"><?php foreach($products as $n=>$pr):?><article class="shelf-card tilt-<?=$n%2?'r':'l'?>"><h3><?=$e($pr['emoji'])?> <?=htmlspecialchars($pr['name'])?></h3>
 <p><?=htmlspecialchars($pr['descr'])?></p><p class="price"><?=$money($pr['price'])?></p>
 <p><?=$pr['stock']>0?($pr['stock']<=3?'<span class="badge">🔥 últimas '.$pr['stock'].' unidades</span>':'Em estoque'):'<span class="badge">Esgotado</span>'?></p>
-<?php if($pr['stock']>0):?><button class="btn" onclick="addCart(<?=(int)$pr['id']?>,<?=htmlspecialchars(json_encode($pr['name'],JSON_UNESCAPED_UNICODE),ENT_QUOTES)?>,<?=(float)$pr['price']?>)">Adicionar</button><?php endif;?>
+<?php if($pr['stock']>0):?><button class="btn" data-stock="<?=(int)$pr['stock']?>" onclick="addCart(<?=(int)$pr['id']?>,<?=htmlspecialchars(json_encode($pr['name'],JSON_UNESCAPED_UNICODE),ENT_QUOTES)?>,<?=(float)$pr['price']?>)">Adicionar</button><?php endif;?>
 </article><?php endforeach;?></div>
 <h3 class="drinks-title">🥤 Bebidas da casa</h3>
 <p>Café, suco, água com e sem gás, energético, cappuccino e cerveja com e sem álcool — pede pro Dom que ele deixa anotado pra tua visita.</p>
@@ -488,15 +571,27 @@ foreach($drinks as $n=>$d):?><article class="shelf-card tilt-<?=$n%2?'r':'l'?>">
 <p><?=$d['stock']>0?'Em estoque':'<span class="badge">Esgotou</span>'?></p>
 <button class="btn" data-open-flow data-choice="drink:<?=(int)$d['id']?>">Pedir pro Dom</button></article><?php endforeach;?></div></section>
 <script>const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-let cart={};function addCart(id,name,price){cart[id]=cart[id]||{id,name,price,qty:0};cart[id].qty++;render();}
+let cart={},checkoutKey='';
+function newCheckoutKey(){checkoutKey='chk-'+Date.now()+'-'+Math.random().toString(16).slice(2,14);}
+function addCart(id,name,price){const btn=event.currentTarget,stock=+btn.dataset.stock||10;
+ cart[id]=cart[id]||{id,name,price,qty:0,stock}; if(cart[id].qty>=Math.min(10,stock)){document.querySelector('#cart-msg').textContent='⚠️ Limite do estoque atingido.';return;}
+ cart[id].qty++; if(!checkoutKey)newCheckoutKey(); render();}
+function changeQty(id,delta){if(!cart[id])return;cart[id].qty+=delta;
+ if(cart[id].qty<=0)delete cart[id]; else cart[id].qty=Math.min(cart[id].qty,10,cart[id].stock||10);
+ if(!Object.keys(cart).length)checkoutKey=''; render();}
 function render(){const items=Object.values(cart);document.querySelector('#cart').innerHTML=items.length?
- items.map(i=>`${i.qty}× ${esc(i.name)} — R$ ${(i.qty*i.price).toFixed(2).replace('.',',')}`).join('<br>')+
+ items.map(i=>`<div class="cart-row"><span>${esc(i.name)}<br><small>R$ ${(i.qty*i.price).toFixed(2).replace('.',',')}</small></span><span class="qty-controls"><button type="button" aria-label="Diminuir ${esc(i.name)}" onclick="changeQty(${i.id},-1)">−</button><strong>${i.qty}</strong><button type="button" aria-label="Aumentar ${esc(i.name)}" onclick="changeQty(${i.id},1)">+</button><button type="button" aria-label="Remover ${esc(i.name)}" onclick="changeQty(${i.id},-99)">✕</button></span></div>`).join('')+
  `<hr><strong>Total: R$ ${items.reduce((a,i)=>a+i.qty*i.price,0).toFixed(2).replace('.',',')}</strong>`:'Vazio por enquanto.';}
-document.querySelector('#checkout').onclick=async()=>{const items=Object.values(cart);if(!items.length)return;
- const r=await fetch('/api/checkout',{method:'POST',headers:{'Content-Type':'application/json'},
- body:JSON.stringify({items,name:document.querySelector('#buyer').value||'Cliente'})});const d=await r.json();
+document.querySelector('#checkout').onclick=async e=>{const items=Object.values(cart);if(!items.length)return;
+ const btn=e.currentTarget;btn.disabled=true;btn.textContent='Fechando…';
+ try{const r=await fetch('/api/checkout',{method:'POST',headers:{'Content-Type':'application/json'},
+ body:JSON.stringify({items,name:document.querySelector('#buyer').value||'Cliente',phone:document.querySelector('#buyer-phone').value,checkout_key:checkoutKey})});
+ const d=await r.json();
  document.querySelector('#cart-msg').textContent=d.ok?`✅ Pedido ${d.code} fechado! Total R$ ${d.total.toFixed(2).replace('.',',')}. Retira na Dominus.`:'⚠️ '+d.error;
- if(d.ok){cart={};render();}};</script>
+ if(d.ok){cart={};checkoutKey='';render();}
+ }catch(err){document.querySelector('#cart-msg').textContent='⚠️ Conexão tropeçou. Tenta de novo — o mesmo pedido não duplica.';}
+ finally{btn.disabled=false;btn.textContent='Fechar pedido';}};
+</script>
 <?php foot($cfg); exit; }
 if($uri==='/painel'){ head('Painel do dono');
  $today=date('Y-m-d');$apps=$p->prepare("SELECT a.*,COALESCE('Corte '||ct.name,s.name) sn,b.name bn FROM appointments a JOIN services s ON s.id=a.service_id LEFT JOIN cuts ct ON ct.id=a.cut_id JOIN barbers b ON b.id=a.barber_id WHERE a.date>=? ORDER BY a.date,a.time");$apps->execute([$today]);$apps=$apps->fetchAll();
@@ -512,7 +607,7 @@ if($uri==='/painel'){ head('Painel do dono');
 <div class="card"><h3>🛍️ Loja</h3><p class="price"><?=$money($sales)?></p></div>
 <div class="card"><h3>📅 Agendamentos ativos</h3><p class="price"><?=count($apps)?></p></div>
 <div class="card"><h3>🚨 Alertas</h3><p class="price"><?=count($alerts)?></p></div></div>
-<?php foreach($alerts as $a):?><div class="alert">🚨 <?=htmlspecialchars($a['message'])?> <small><?=htmlspecialchars(substr($a['created_at'],0,16))?></small></div><?php endforeach;?>
+<?php foreach($alerts as $a):?><div class="alert">🚨 <?=htmlspecialchars($a['message'])?> <small><?=htmlspecialchars(substr($a['created_at'],0,16))?></small> <button class="btn resolve-alert" type="button" data-id="<?=(int)$a['id']?>">Resolver</button></div><?php endforeach;?>
 <h3>Faturamento por barbeiro <small>(simulado)</small></h3><?php foreach($byBarber as $r):?><p><?=htmlspecialchars($r['name'])?> — <?=$e($r['c'])?> cortes · <?=$money($r['v'])?></p>
 <div class="bar-track"><div class="bar-fill" style="width:<?=round(100*$r['v']/$max)?>%"></div></div><?php endforeach;?>
 <h3>✂️ Cortes mais pedidos</h3><?php $topCuts=$p->query("SELECT c.name,c.popularity+COUNT(a.id) total FROM cuts c LEFT JOIN appointments a ON a.cut_id=c.id AND a.status='confirmado' GROUP BY c.id ORDER BY total DESC LIMIT 5")->fetchAll();
@@ -521,12 +616,38 @@ if($uri==='/painel'){ head('Painel do dono');
 <div class="bar-track"><div class="bar-fill" style="width:<?=round(100*$r['total']/$maxCut)?>%"></div></div><?php endforeach;?>
 <h3>Agenda</h3><div class="table-scroll"><table><tr><th>Código</th><th>Cliente</th><th>Serviço</th><th>Barbeiro</th><th>Quando</th><th>Valor</th></tr>
 <?php foreach($apps as $a):?><tr><td><?=$e($a['code'])?></td><td><?=htmlspecialchars($a['client_name'])?></td><td><?=$e($a['sn'])?></td><td><?=$e($a['bn'])?></td><td><?=date('d/m',strtotime($a['date']))?> <?=$e($a['time'])?></td><td><?=$money($a['price'])?></td></tr><?php endforeach;?></table></div>
-<h3>Estoque</h3><table><tr><th>Produto</th><th>Estoque</th><th>Preço</th></tr>
-<?php foreach($products as $pr):?><tr><td><?=$e($pr['emoji'])?> <?=htmlspecialchars($pr['name'])?></td><td><?=$pr['stock']<=3?'<span class="badge">⚠️ '.$pr['stock'].'</span>':$pr['stock']?></td><td><?=$money($pr['price'])?></td></tr><?php endforeach;?></table>
+<h3>✂️ Serviços — preço e duração</h3><div class="table-scroll"><table><tr><th>Serviço</th><th>Preço (R$)</th><th>Duração (min)</th><th></th></tr>
+<?php foreach($services as $sv):?><tr><td><?=htmlspecialchars($sv['name'])?></td>
+<td><input class="admin-price" data-service-price="<?=(int)$sv['id']?>" value="<?=number_format((float)$sv['price'],2,',','.')?>" inputmode="decimal" aria-label="Preço de <?=htmlspecialchars($sv['name'])?>"></td>
+<td><input type="number" min="10" max="240" data-service-duration="<?=(int)$sv['id']?>" value="<?=(int)$sv['duration']?>" aria-label="Duração de <?=htmlspecialchars($sv['name'])?>"></td>
+<td><button class="btn save-service" type="button" data-id="<?=(int)$sv['id']?>">Salvar</button></td></tr><?php endforeach;?></table></div>
+<p id="admin-msg" role="status"></p>
+<h3>Estoque e preços da loja</h3><div class="table-scroll"><table><tr><th>Produto</th><th>Estoque</th><th>Preço (R$)</th><th></th></tr>
+<?php foreach($products as $pr):?><tr><td><?=$e($pr['emoji'])?> <?=htmlspecialchars($pr['name'])?></td>
+<td><input type="number" min="0" max="9999" data-product-stock="<?=(int)$pr['id']?>" value="<?=(int)$pr['stock']?>" aria-label="Estoque de <?=htmlspecialchars($pr['name'])?>"><?=$pr['stock']<=3?' <span class="badge">⚠️ baixo</span>':''?></td>
+<td><input data-product-price="<?=(int)$pr['id']?>" value="<?=number_format((float)$pr['price'],2,',','.')?>" inputmode="decimal" aria-label="Preço de <?=htmlspecialchars($pr['name'])?>"></td>
+<td><button class="btn save-product" type="button" data-id="<?=(int)$pr['id']?>">Salvar</button></td></tr><?php endforeach;?></table></div>
 <h3>Pedidos da loja</h3><table><tr><th>Código</th><th>Cliente</th><th>Itens</th><th>Total</th><th>Status</th></tr>
 <?php foreach($orders as $o):?><tr><td><?=$e($o['code'])?></td><td><?=htmlspecialchars($o['client_name'])?></td>
-<td><?=htmlspecialchars(implode(', ',array_map(fn($i)=>$i['qty'].'× '.$i['name'],json_decode($o['items'],true)?:[])))?></td><td><?=$money($o['total'])?></td><td><span class="badge"><?=$e($o['status'])?></span></td></tr><?php endforeach;?></table>
+<td><?=htmlspecialchars(implode(', ',array_map(fn($i)=>$i['qty'].'× '.$i['name'],json_decode($o['items'],true)?:[])))?></td><td><?=$money($o['total'])?></td><td><select data-order-status="<?=(int)$o['id']?>" aria-label="Status do pedido <?=$e($o['code'])?>">
+<?php foreach(['separando','pronto','entregue','cancelado'] as $st):?><option value="<?=$st?>" <?=$o['status']===$st?'selected':''?>><?=$st?></option><?php endforeach;?></select>
+<button class="btn save-order" type="button" data-id="<?=(int)$o['id']?>">Atualizar</button></td></tr><?php endforeach;?></table>
 
+<script>
+async function adminPost(url,data,btn){btn.disabled=true;const msg=document.querySelector('#admin-msg');
+ try{const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});const d=await r.json();
+  msg.textContent=d.ok?'✅ Salvo no banco. Recarrega pra ver os indicadores novos.':'⚠️ '+d.error; if(d.ok)setTimeout(()=>location.reload(),650);
+ }catch(e){msg.textContent='⚠️ Conexão tropeçou. Nada foi confirmado.';}finally{btn.disabled=false;}}
+document.querySelectorAll('.save-service').forEach(b=>b.onclick=()=>adminPost('/api/painel/servico',
+ {id:b.dataset.id,price:document.querySelector(`[data-service-price="${b.dataset.id}"]`).value,
+  duration:document.querySelector(`[data-service-duration="${b.dataset.id}"]`).value},b));
+document.querySelectorAll('.save-product').forEach(b=>b.onclick=()=>adminPost('/api/painel/produto',
+ {id:b.dataset.id,price:document.querySelector(`[data-product-price="${b.dataset.id}"]`).value,
+  stock:document.querySelector(`[data-product-stock="${b.dataset.id}"]`).value},b));
+document.querySelectorAll('.save-order').forEach(b=>b.onclick=()=>adminPost('/api/painel/pedido',
+ {id:b.dataset.id,status:document.querySelector(`[data-order-status="${b.dataset.id}"]`).value},b));
+document.querySelectorAll('.resolve-alert').forEach(b=>b.onclick=()=>adminPost('/api/painel/alerta',{id:b.dataset.id},b));
+</script>
 <?php $rep=Extras::report($p);$fc=Extras::forecast($p); ?>
 <h3>📊 Relatório do dono <small>(dados simulados)</small></h3>
 <div class="grid"><div class="card"><h3>Total geral</h3><p class="price"><?=$money($rep['total'])?></p></div>
@@ -631,9 +752,19 @@ if($uri==='/teia'){ head('Teia do fluxo'); ?>
 <button class="btn gold" data-open-flow>▶ Testar com o Dom</button></div></section>
 <div class="teia-wrap"><div id="teia-box"><svg id="teia-svg" aria-hidden="true"></svg><div id="teia-world"></div><canvas id="minimap" width="170" height="110"></canvas></div>
 <aside class="panel"><h3 id="ed-title">Clica num bloco</h3><p id="ed-stats"></p>
+<label>Título<br><input id="ed-name" class="full-input" maxlength="80"></label>
 <label>Mensagem do Dom<br><textarea id="ed-msg" placeholder="Usa variáveis: {nome} {servico} {barbeiro} {horario} {codigo}"></textarea></label>
+<label>Palavras-gatilho (bloco novo/personalizado, separadas por vírgula)<br>
+<input id="ed-keywords" class="full-input" placeholder="ex.: aniversário, festa, presente"></label>
+<label>Opções/conexões — uma por linha: Rótulo | destino<br>
+<textarea id="ed-options" placeholder="Agendar | agendar&#10;Outro bloco | node:slug-do-bloco&#10;Menu | menu"></textarea></label>
 <p>Variáveis: <code>{nome}</code> <code>{servico}</code> <code>{barbeiro}</code> <code>{horario}</code> <code>{codigo}</code> <code>{total}</code> <code>{creditos}</code></p>
-<button class="btn gold" id="ed-save">Salvar e o Dom obedece</button>
+<p><button class="btn gold" id="ed-save" type="button">Salvar e o Dom obedece</button>
+<button class="btn" id="ed-delete" type="button">Excluir bloco criado</button></p>
+<hr><h3>➕ Novo bloco</h3>
+<label>Slug<br><input id="new-slug" class="full-input" placeholder="ex.: aniversario"></label>
+<p><button class="btn gold" id="ed-create" type="button">Criar bloco com os campos acima</button></p>
+<p id="ed-feedback" role="status"></p>
 <p>Gatilhos: botão na página, texto livre, promoção do dia, retorno de cliente sumido e aniversário.</p></aside></div>
 <script>
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -643,6 +774,10 @@ const EDGES=[['inicio','boasvindas'],['boasvindas','menu'],['menu','agendar'],['
 ['inicio','saudacao'],['saudacao','menu'],['saudacao','agendar'],['saudacao','bebidas'],['menu','horarios-livres'],['horarios-livres','catalogo-oferta'],['horarios-livres','agendar'],['catalogo-oferta','agendar'],['menu','bebidas'],['bebidas','bebidas-cardapio'],['bebidas-cardapio','bebida-anotada'],['bebida-anotada','agendar'],['bebida-anotada','menu'],['confirmado','bebidas'],['confirmado','lembrete'],
 ['menu','acessibilidade'],['acessibilidade','crianca-neuro'],['acessibilidade','horario-calmo'],['crianca-neuro','horario-calmo'],['crianca-neuro','agendar'],['crianca-neuro','humano'],['horario-calmo','agendar'],['menu','crianca-corte'],['crianca-corte','crianca-neuro'],['crianca-corte','agendar'],['menu','alergia'],['alergia','humano'],
 ['menu','lembrete'],['lembrete','lembrete-confirmado'],['lembrete-confirmado','agendar'],['lembrete-confirmado','menu'],['fila','lembrete'],['menu','pagamento'],['pagamento','agendar'],['menu','estacionamento'],['menu','wifi'],['menu','acompanhante'],['acompanhante','bebidas'],['menu','atraso'],['atraso','menu'],['menu','primeira-vez'],['primeira-vez','catalogo-oferta'],['primeira-vez','agendar'],['menu','fila-info'],['fila-info','fila'],['saudacao','primeira-vez'],['bebidas','acompanhante'],['acessibilidade','menu'],['horarios-livres','menu']];
+function allEdges(){const map={agendar:'agendar',menu:'menu',loja:'loja',clube:'clube',bebidas:'bebidas',acessibilidade:'acessibilidade',lembrete:'lembrete',cortes:'catalogo-oferta',quiz:'catalogo-oferta',humano:'humano',avaliacao:'avaliacao',indicacao:'indicacao'};
+ const dyn=[];nodes.forEach(n=>{let opts=[];try{opts=JSON.parse(n.options||'[]')}catch(e){}
+  opts.forEach(o=>{const v=String(o[1]||'');const to=v.startsWith('node:')?v.slice(5):map[v];if(to&&to!==n.slug)dyn.push([n.slug,to]);});});
+ return [...EDGES,...dyn].filter((e,i,a)=>a.findIndex(x=>x[0]===e[0]&&x[1]===e[1])===i);}
 async function load(){const r=await fetch('/api/teia');const d=await r.json();nodes=d.nodes;render();
  const v=document.querySelector('#versions');v.innerHTML=d.versions.map(x=>`<option value="${+x.id}">${esc(x.label)} · ${esc(String(x.created_at).slice(0,16).replace('T',' '))}</option>`).join('')||'<option value="">sem versões</option>';}
 function apply(){world.style.transform=`translate(${panX}px,${panY}px) scale(${scale})`;drawEdges();drawMini();}
@@ -657,12 +792,12 @@ function render(){world.querySelectorAll('.node').forEach(e=>e.remove());
  apply();}
 function center(slug){const n=nodes.find(x=>x.slug===slug);return n?[n.x+95,n.y+42]:[0,0];}
 function drawEdges(){svg.setAttribute('viewBox',`0 0 ${box.clientWidth} ${box.clientHeight}`);svg.innerHTML='';
- EDGES.forEach(([a,b])=>{const [x1,y1]=center(a),[x2,y2]=center(b);const p=document.createElementNS('http://www.w3.org/2000/svg','path');
+ allEdges().forEach(([a,b])=>{const [x1,y1]=center(a),[x2,y2]=center(b);const p=document.createElementNS('http://www.w3.org/2000/svg','path');
   p.setAttribute('d',`M ${x1*scale+panX} ${y1*scale+panY} C ${x1*scale+panX+70} ${y1*scale+panY}, ${x2*scale+panX-70} ${y2*scale+panY}, ${x2*scale+panX} ${y2*scale+panY}`);
   p.setAttribute('class','edge');p.dataset.from=a;p.dataset.to=b;svg.appendChild(p);});}
 function drawMini(){const c=document.querySelector('#minimap');if(!c)return;const g=c.getContext('2d');g.clearRect(0,0,170,110);
  const mx=Math.max(...nodes.map(n=>+n.x+200),1700),my=Math.max(...nodes.map(n=>+n.y+110),900),kx=170/mx,ky=110/my;
- g.strokeStyle='rgba(138,109,47,.6)';EDGES.forEach(([a,b])=>{const [x1,y1]=center(a),[x2,y2]=center(b);g.beginPath();g.moveTo(x1*kx,y1*ky);g.lineTo(x2*kx,y2*ky);g.stroke();});
+ g.strokeStyle='rgba(138,109,47,.6)';allEdges().forEach(([a,b])=>{const [x1,y1]=center(a),[x2,y2]=center(b);g.beginPath();g.moveTo(x1*kx,y1*ky);g.lineTo(x2*kx,y2*ky);g.stroke();});
  nodes.forEach(n=>{g.fillStyle=n.slug===sel?'#f3c94f':'#d4a72c';g.fillRect(n.x*kx,n.y*ky,6,4);});}
 function startDrag(e,n,el){e.preventDefault();const sx=e.clientX,sy=e.clientY,ox=n.x,oy=n.y;let moved=false;
  const mv=ev=>{moved=true;n.x=ox+(ev.clientX-sx)/scale;n.y=oy+(ev.clientY-sy)/scale;el.style.left=n.x+'px';el.style.top=n.y+'px';drawEdges();drawMini();};
@@ -672,12 +807,29 @@ async function savePos(n){await fetch('/api/teia/pos',{method:'POST',headers:{'C
 function select(n){sel=n.slug;document.querySelectorAll('.node').forEach(e=>e.classList.toggle('sel',e.dataset.slug===sel));
  document.querySelector('#ed-title').textContent=n.title+' ('+n.type+')';
  document.querySelector('#ed-msg').value=n.message||'';
+ document.querySelector('#ed-name').value=n.title||'';
+ document.querySelector('#ed-keywords').value=n.keywords||'';
+ let opts=[];try{opts=JSON.parse(n.options||'[]')}catch(e){}
+ document.querySelector('#ed-options').value=opts.map(o=>o[0]+' | '+o[1]).join('\n');
+ document.querySelector('#ed-delete').disabled=!+n.custom;
  document.querySelector('#ed-stats').textContent=n.passes+' passagens · cliques: '+(n.clicks||'{}');
  drawMini();}
+function editorPayload(slug){return {slug,title:document.querySelector('#ed-name').value,
+ message:document.querySelector('#ed-msg').value,keywords:document.querySelector('#ed-keywords').value,
+ options:document.querySelector('#ed-options').value};}
+async function teiaPost(url,data,okMsg){const fb=document.querySelector('#ed-feedback');fb.textContent='Salvando…';
+ try{const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
+  const d=await r.json();fb.textContent=d.ok?okMsg:'⚠️ '+d.error;if(d.ok)await load();return d;
+ }catch(e){fb.textContent='⚠️ Conexão tropeçou. Nada foi confirmado.';return {ok:false};}}
 document.querySelector('#ed-save').addEventListener('click',async()=>{if(!sel)return alert('Clica num bloco primeiro.');
- const msg=document.querySelector('#ed-msg').value;
- const r=await fetch('/api/teia/save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({slug:sel,message:msg})});
- const d=await r.json();alert(d.ok?'Salvo! O Dom já responde do jeito novo. Testa na conversa ao lado. 👑':'Erro ao salvar');load();});
+ await teiaPost('/api/teia/save',editorPayload(sel),'✅ Salvo! O Dom já responde do jeito novo. Testa na conversa ao lado. 👑');});
+document.querySelector('#ed-create').addEventListener('click',async()=>{
+ const slug=document.querySelector('#new-slug').value.trim().toLowerCase();
+ const d=await teiaPost('/api/teia/create',editorPayload(slug),'✅ Bloco criado. Digita uma palavra-gatilho pro Dom testar.');
+ if(d.ok){const n=nodes.find(x=>x.slug===slug);if(n)select(n);}});
+document.querySelector('#ed-delete').addEventListener('click',async()=>{if(!sel)return;
+ if(!confirm('Excluir este bloco criado por ti? A versão anterior fica salva.'))return;
+ await teiaPost('/api/teia/delete',{slug:sel},'✅ Bloco excluído.');sel=null;});
 document.querySelector('#restore').addEventListener('click',async()=>{const id=document.querySelector('#versions').value;if(!id)return;
  await fetch('/api/teia/restore',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id})});alert('Versão restaurada.');load();});
 document.querySelector('#zoom-in').onclick=()=>{scale=Math.min(1.4,scale*1.15);apply();};

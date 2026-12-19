@@ -20,6 +20,12 @@ class Flow {
    if(!in_array('acessibilidade',$vals)) $o[]=['label'=>'🧩 Acessibilidade','value'=>'acessibilidade'];
    if(!in_array('lembrete',$vals)) $o[]=['label'=>'🔔 Lembrete da vaga','value'=>'lembrete']; }
   return $o; }
+ public static function normalizeText(string $t): string { return trim(preg_replace('/\s+/',' ',strtr(mb_strtolower($t),['á'=>'a','à'=>'a','â'=>'a','ã'=>'a','é'=>'e','ê'=>'e','í'=>'i','ó'=>'o','ô'=>'o','õ'=>'o','ú'=>'u','ç'=>'c']))); }
+ function customNodeFor(string $txt): ?array { $norm=self::normalizeText($txt);
+  foreach($this->p->query("SELECT * FROM flow_nodes WHERE custom=1 AND COALESCE(keywords,'')<>'' ORDER BY slug")->fetchAll() as $n){
+   foreach(array_filter(array_map('trim',explode(',',(string)$n['keywords']))) as $kw){
+    $k=self::normalizeText($kw); if($k!==''&&str_contains($norm,$k)){ $n['options']=json_decode($n['options'],true)?:[]; return $n; } } }
+  return null; }
  function services(): array { return $this->p->query('SELECT * FROM services')->fetchAll(); }
  function barbers(): array { return $this->p->query('SELECT * FROM barbers')->fetchAll(); }
  function products(): array { return $this->p->query('SELECT * FROM products')->fetchAll(); }
@@ -184,11 +190,13 @@ class Flow {
 
  public function handle(array $st,string $input,string $choice): array {
   $msgs=[];$options=[];$pose='acenar';$step=$st['step']??'start';
-  $txt=mb_strtolower(trim($input));
+  $txt=mb_strtolower(trim($input)); $ntxt=self::normalizeText($input);
   // texto livre inteligente
   if($input!=='' && !in_array($step,['phone','verify_code','verify_phone_input','rating_comment','referral_code','reschedule_code','cancel_code'],true) && !($step==='name' && !str_contains($input,'?') && mb_strlen(trim($input))<=30)){
 
    // conversa solta: o Dom responde perguntas do dia a dia
+   if($custom=$this->customNodeFor($input)){ $st['step']='menu'; $this->hit($custom['slug']);
+    return $this->out([$this->render($custom['message'],$st)],array_map(fn($o)=>['label'=>$o[0],'value'=>$o[1]],$custom['options']),$st,'joinha'); }
    $menuOpts=$this->opts('menu');
    if(preg_match('/qual (é |e )?seu nome|como você se chama|como vc se chama|quem é você|quem e voce|seu nome/',$txt)){
      $msgs[]='Eu sou o Dom! 💈 Mascote e atendente da Barbearia Dominus. E tu, como se chama?';
@@ -201,6 +209,12 @@ class Flow {
      $st['step']='menu'; return $this->out([$this->say('alergia',$st)],$this->opts('alergia'),$st,'pensar'); }
    if(preg_match('/lembrete|lembrar|me avisa|avisar|avisa quando|faltando pouco|mensagem antes|me chama antes/',$txt)){
      return $this->choice($st,'lembrete','menu'); }
+   if(preg_match('/^(oi|ola|eae|e ai|fala|opa|salve|bom dia|boa tarde|boa noite)\b/',$ntxt)){
+     $msgs[]=$this->say('saudacao',$st);
+     if(empty($st['name'])){ $msgs[]='Ah, e como tu se chama?'; $st['step']='name'; return $this->out($msgs,[],$st,'acenar'); }
+     $st['step']='menu'; return $this->out($msgs,$menuOpts,$st,'acenar'); }
+   if(preg_match('/tem horario|horario disponivel|tem vaga|encaixe|vaga (hoje|amanha|disponivel)/',$ntxt)){
+     $st['step']='menu'; return $this->out([$this->say('horarios-livres',$st)],$this->opts('horarios-livres'),$st,'apontar'); }
    if(preg_match('/bebida|café|cafe|cappuccino|suco|água|agua|energético|energetico|cerveja|refrigerante|gelada|pra beber|para beber/',$txt)){
      if(preg_match('/cardápio|cardapio|preço|preco|quanto custa|catálogo|valor/',$txt))
       return $this->choice($st,'bebidas_cardapio','menu');
@@ -260,7 +274,7 @@ class Flow {
      $st['step']='barber'; $msgs[]=$this->say('barbeiro',$st);
      return $this->out($msgs,$this->barberOpts(),$st,'apontar');
    }
-   if(preg_match('/cortar|corte|barba|agendar|hor[aá]rio/',$txt)){
+   if(preg_match('/cortar|corte|barba|agendar|marcar|reservar|hor[aá]rio/',$txt)){
      $st['service_id']=str_contains($txt,'barba')&&!str_contains($txt,'cort')?2:1;
      if(str_contains($txt,'combo')||(str_contains($txt,'barba')&&str_contains($txt,'cort'))) $st['service_id']=3;
      $st['service_name']=$this->serviceName($st['service_id']);
@@ -395,6 +409,11 @@ class Flow {
  }
  private function choice(array $st,string $choice,string $step): array {
   $msgs=[];
+  if(str_starts_with($choice,'node:')){ $slug=substr($choice,5);
+    $q=$this->p->prepare('SELECT * FROM flow_nodes WHERE slug=?');$q->execute([$slug]);$n=$q->fetch();
+    if(!$n) return $this->out(['Esse bloco não achei 😬'],[['Menu','menu']],$st,'pensar');
+    $st['step']='menu'; $this->hit($slug);
+    return $this->out([$this->render($n['message'],$st)],$this->opts($slug),$st,'joinha'); }
   if($choice==='menu'||$choice===''){ if($step==='menu'||$choice==='menu'){ $st['step']='menu'; return $this->out([$this->say('menu',$st)],$this->opts('menu'),$st,'apontar'); } }
   if($choice==='cortes'){ $st['step']='cortes'; $opts=[];
     foreach($this->cuts() as $c)$opts[]=['label'=>'✂️ '.$c['name'].' — R$ '.number_format($c['price'],0,',','.'),'value'=>'cut:'.$c['slug']];
@@ -602,7 +621,7 @@ class Flow {
      $this->opts('menu'),$st,'comemorar'); }
   if($choice==='avaliacao'){ $st['step']='rating'; return $this->out([$this->say('avaliacao',$st)],
     [['⭐⭐⭐⭐⭐','stars:5'],['⭐⭐⭐⭐','stars:4'],['⭐⭐⭐','stars:3'],['⭐⭐','stars:2'],['⭐','stars:1']],$st,'pensar'); }
-  if(str_starts_with($choice,'stars:')){ $st['stars']=(int)substr($choice,6);
+  if(str_starts_with($choice,'stars:')){ $st['stars']=max(1,min(5,(int)substr($choice,6)));
     if($st['stars']<=2){ $this->p->prepare('INSERT INTO alerts(type,message,created_at) VALUES(?,?,?)')->execute(['avaliacao_baixa',($st['name']??'Cliente').' avaliou com '.$st['stars'].' estrela(s)',date('c')]);
       $st['step']='menu'; return $this->out([$this->say('gerente',$st)],$this->opts('menu'),$st,'pensar'); }
     $st['step']='rating_comment'; return $this->out(['Boa! ⭐ Conta rapidinho o que tu mais curtiu:'],[],$st,'comemorar'); }

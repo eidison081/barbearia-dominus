@@ -97,3 +97,23 @@ pelo Dom na hora:
 - Papo do dia a dia: pagamento/Pix, estacionamento, Wi-Fi, acompanhante,
   atraso, primeira vez, alergia, corte infantil e fila ao vivo.
 Suíte: `php tests/run.php` — 160 testes.
+
+## Evolução profissional (19/12/2026)
+Painel e Teia continuam abertos sem senha para avaliação, por requisito da
+demonstração. Correções e evoluções reais:
+- Painel gerencia preço/duração de serviços, preço/estoque de produtos,
+  status de pedidos com transições válidas (cancelar devolve estoque) e
+  resolução de alertas.
+- Teia cria blocos personalizados com palavras-gatilho, edita título,
+  mensagem, gatilhos e opções/conexões (`node:slug`), exclui só blocos
+  criados pelo usuário e versiona antes de criar/editar/excluir. O Dom
+  executa o bloco novo no texto livre e pelas conexões.
+- Dom entende variações sem acento e sinônimos como “marcar/reservar”.
+- Loja altera/remove quantidades, respeita estoque, aceita WhatsApp opcional
+  e checkout idempotente por chave (repetir não duplica pedido nem estoque).
+- Segurança: rate limit por rota/IP, cookie Secure em HTTPS, sessão strict,
+  índices SQLite, preço administrativo em centavos e remoção de metadados
+  EXIF/XMP de fotos enviadas.
+- UX/acessibilidade: skip-link, chat sem envio duplicado, Escape fecha e
+  devolve foco, `aria-expanded`, feedback de salvamento e tabelas roláveis.
+Suíte: `php tests/run.php` — 172 testes.

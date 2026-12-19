@@ -381,3 +381,14 @@ footer{border-top:3px solid var(--gold);padding:2rem 1.2rem 6.5rem;text-align:ce
 .node[data-type="pergunta"] .tp{color:#b7a6e8}
 .edge{opacity:.38}
 @media(max-width:760px){.access-grid{grid-template-columns:1fr;gap:1.4rem}.access-sign-big{width:min(235px,66vw)}.seal{display:none}.access-badge-hero{top:.65rem;right:auto;left:.65rem;width:min(224px,60vw);gap:.5rem;padding:.5rem .6rem;border-radius:14px;font-size:.72rem}.access-badge-hero strong{font-size:.76rem}.access-badge-hero small{font-size:.62rem}.access-sign-sm{width:42px}.dom-bubble{right:-4px}.foot-access{text-align:center}}
+
+/* Evolução profissional 19/12/2026 */
+.skip-link{position:absolute;left:1rem;top:-4rem;z-index:200;background:var(--gold2);color:var(--ink);padding:.7rem 1rem;font-weight:800}
+.skip-link:focus{top:1rem}
+button:disabled{opacity:.55;cursor:wait;transform:none!important}
+.cart-row{display:flex;justify-content:space-between;gap:1rem;align-items:center;padding:.55rem 0;border-bottom:1px dashed var(--line)}
+.qty-controls{display:flex;align-items:center;gap:.45rem}.qty-controls button{min-width:44px;min-height:44px;border:2px solid var(--gold);background:transparent;color:var(--gold2);font-size:1.1rem;cursor:pointer}
+section.blk{overflow-x:auto}section.blk table{min-width:620px}
+.panel label{display:block;margin:.8rem 0;font-weight:700}.panel input{margin-top:.35rem}
+.admin-price{max-width:130px}td input{max-width:150px}
+@media(max-width:560px){#chat{right:8px;bottom:76px}.top{padding:.5rem .7rem}.logo{font-size:1.25rem}section.blk{padding:2.2rem .8rem}}

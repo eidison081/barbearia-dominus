@@ -8,7 +8,7 @@
 <script>/* F2: token CSRF automático (demo aberta, sem senha) em toda chamada /api/ */
 (function(){var t=document.querySelector('meta[name="csrf-token"]').content;var f=window.fetch;
 window.fetch=function(u,o){o=o||{};if(String(u).indexOf('/api/')===0){o.headers=Object.assign({},o.headers,{'X-CSRF-Token':t});}return f(u,o);};})();</script>
-</head><body>
+</head><body><a class="skip-link" href="#conteudo">Pular pro conteúdo</a>
 <header class="top"><a class="logo" href="/"><span class="pole" aria-hidden="true"></span>DOMINUS<small>BARBEARIA</small></a>
 <button id="menu-toggle" aria-label="Abrir menu" aria-expanded="false" aria-controls="menu-principal">☰</button>
 <nav id="menu-principal" aria-label="Principal">
@@ -17,7 +17,7 @@ window.fetch=function(u,o){o=o||{};if(String(u).indexOf('/api/')===0){o.headers=
 <script>(function(){var b=document.querySelector('#menu-toggle'),n=document.querySelector('#menu-principal');
 b.addEventListener('click',function(){var open=n.classList.toggle('open');b.setAttribute('aria-expanded',open?'true':'false');
 b.setAttribute('aria-label',open?'Fechar menu':'Abrir menu');b.textContent=open?'✕':'☰';});
-n.addEventListener('click',function(e){if(e.target.closest('a,button')){n.classList.remove('open');b.setAttribute('aria-expanded','false');b.textContent='☰';}});})();</script><main><?php }
+n.addEventListener('click',function(e){if(e.target.closest('a,button')){n.classList.remove('open');b.setAttribute('aria-expanded','false');b.textContent='☰';}});})();</script><main id="conteudo" tabindex="-1"><?php }
 function foot($cfg){ ?></main><footer><p class="foot-giant" aria-hidden="true">DOMINUS</p><p>♛ Barbearia Dominus — Rua do Estilo, 100 · Seg a Sáb, 9h às 20h</p>
 <p><a href="https://wa.me/<?=$cfg['whatsapp']?>?text=Ol%C3%A1!%20Quero%20agendar%20na%20Dominus" target="_blank" rel="noopener">WhatsApp demonstrativo</a> · Demonstração sem senha para avaliação</p>
 <p class="foot-access"><img class="access-sign access-sign-foot" src="/assets/img/laco-neurodivergente.webp" width="640" height="992" loading="lazy" decoding="async" alt="Laço de quebra-cabeça colorido, símbolo de atendimento a crianças neurodivergentes"> <span>Atendemos crianças neurodivergentes — equipe treinada, atendimento no ritmo da criança e horário calmo.</span> <button class="foot-access-btn" data-open-flow data-choice="acessibilidade">Falar com o Dom sobre acessibilidade</button></p>

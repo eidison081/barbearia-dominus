@@ -33,8 +33,9 @@ class Db {
   CREATE TABLE IF NOT EXISTS phone_verifications(phone TEXT PRIMARY KEY,code_hash TEXT,expires_at TEXT,attempts INTEGER DEFAULT 0,token_hash TEXT,token_expires_at TEXT);
   CREATE TABLE IF NOT EXISTS drinks(id INTEGER PRIMARY KEY,name TEXT,price REAL,stock INTEGER,descr TEXT,emoji TEXT,category TEXT);
   CREATE TABLE IF NOT EXISTS reminders(id INTEGER PRIMARY KEY AUTOINCREMENT,phone TEXT,name TEXT,appointment_id INTEGER,minutes_before INTEGER,status TEXT DEFAULT 'pendente',created_at TEXT,sent_at TEXT);
+  CREATE TABLE IF NOT EXISTS rate_limits(bucket TEXT PRIMARY KEY,hits INTEGER DEFAULT 0,window_start INTEGER);
   ");
-  foreach([['clients','club_points','INTEGER DEFAULT 0'],['clients','last_cut_slug','TEXT'],
+  foreach([['orders','checkout_key','TEXT'],['flow_nodes','keywords',"TEXT DEFAULT ''"],['flow_nodes','custom','INTEGER DEFAULT 0'],['clients','club_points','INTEGER DEFAULT 0'],['clients','last_cut_slug','TEXT'],
            ['clients','club_joined_at','TEXT'],['ratings','photo','TEXT'],['ratings','cut_name','TEXT'],
            ['appointments','duration','INTEGER'],['appointments','benefits','TEXT'],
            ['appointments','credit_used','INTEGER DEFAULT 0'],['appointments','referral_code','TEXT'],
@@ -47,6 +48,12 @@ class Db {
   /* Seed/normalização uma única vez (meta.seed_version). Banco já existente
      sem meta é considerado semeado: não sobrescreve edições da Teia nem
      reseta pontos de clientes reais a cada requisição. */
+  $p->exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_checkout_key ON orders(checkout_key) WHERE checkout_key IS NOT NULL;
+   CREATE INDEX IF NOT EXISTS idx_appt_barber_date ON appointments(barber_id,date,status);
+   CREATE INDEX IF NOT EXISTS idx_orders_created ON orders(created_at DESC);
+   CREATE INDEX IF NOT EXISTS idx_notifications_phone_seen ON notifications(phone,seen);
+   CREATE INDEX IF NOT EXISTS idx_queue_status ON queue_entries(status,id);
+   CREATE INDEX IF NOT EXISTS idx_reminders_status ON reminders(status,appointment_id)");
   $seedVer=$p->query("SELECT value FROM meta WHERE key='seed_version'")->fetchColumn();
   $alreadySeeded=(int)$p->query('SELECT COUNT(*) FROM services')->fetchColumn()>0;
   if($seedVer===false&&$alreadySeeded){
