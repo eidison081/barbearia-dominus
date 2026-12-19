@@ -19,6 +19,7 @@ function openChat(){chat.hidden=false;const db=$('#dom-big');if(db)db.hidden=fal
 document.querySelectorAll('[data-open-flow]').forEach(b=>b.addEventListener('click',()=>{
  if(b.dataset.cut)pendingChoice='cut:'+b.dataset.cut;
  if(b.dataset.quiz)pendingChoice='quiz';
+ if(b.dataset.choice)pendingChoice=b.dataset.choice;
  openChat();}));
 $('#dom-fab').addEventListener('click',()=>{if(chat.hidden)openChat();else{pose('acenar');input.focus();}});
 $('#chat-close').addEventListener('click',()=>{chat.hidden=true;const db=$('#dom-big');if(db)db.hidden=true;document.body.classList.remove('chat-open');});

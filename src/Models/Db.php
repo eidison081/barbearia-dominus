@@ -31,6 +31,8 @@ class Db {
   CREATE TABLE IF NOT EXISTS notifications(id INTEGER PRIMARY KEY AUTOINCREMENT,phone TEXT,name TEXT,type TEXT,message TEXT,created_at TEXT,seen INTEGER DEFAULT 0);
   CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY,value TEXT);
   CREATE TABLE IF NOT EXISTS phone_verifications(phone TEXT PRIMARY KEY,code_hash TEXT,expires_at TEXT,attempts INTEGER DEFAULT 0,token_hash TEXT,token_expires_at TEXT);
+  CREATE TABLE IF NOT EXISTS drinks(id INTEGER PRIMARY KEY,name TEXT,price REAL,stock INTEGER,descr TEXT,emoji TEXT,category TEXT);
+  CREATE TABLE IF NOT EXISTS reminders(id INTEGER PRIMARY KEY AUTOINCREMENT,phone TEXT,name TEXT,appointment_id INTEGER,minutes_before INTEGER,status TEXT DEFAULT 'pendente',created_at TEXT,sent_at TEXT);
   ");
   foreach([['clients','club_points','INTEGER DEFAULT 0'],['clients','last_cut_slug','TEXT'],
            ['clients','club_joined_at','TEXT'],['ratings','photo','TEXT'],['ratings','cut_name','TEXT'],
@@ -96,6 +98,48 @@ class Db {
   if((int)$p->query('SELECT COUNT(*) FROM flow_nodes')->fetchColumn()===0) self::seedFlow($p);
   $p->prepare("INSERT OR REPLACE INTO meta(key,value) VALUES('seed_version','2')")->execute();
   }
+  /* Teia grande (19/12/2026): migração v3 idempotente — só ADICIONA blocos
+     novos e o cardápio de bebidas; nunca sobrescreve edição da Teia. */
+  if((int)($seedVer?:0)<3){ self::seedTeiaGrande($p);
+   $p->prepare("INSERT OR REPLACE INTO meta(key,value) VALUES('seed_version','3')")->execute(); }
+ }
+ public static function seedTeiaGrande(PDO $p): void {
+  if((int)$p->query('SELECT COUNT(*) FROM drinks')->fetchColumn()===0){
+   $d=$p->prepare('INSERT INTO drinks VALUES(?,?,?,?,?,?,?)');
+   foreach([
+    [1,'Café passado',0,99,'Café da casa, por conta da Dominus pra quem agenda.','☕','quente'],
+    [2,'Cappuccino',9.9,30,'Cremoso, com canela por cima.','☕','quente'],
+    [3,'Suco natural',8.9,24,'Laranja ou maracujá, feito na hora.','🧃','frio'],
+    [4,'Água mineral sem gás',4.9,48,'Garrafa 500ml gelada.','💧','frio'],
+    [5,'Água com gás',5.9,36,'Garrafa 500ml, bem gelada.','🫧','frio'],
+    [6,'Energético',12.9,20,'Lata 269ml pra acordar pro corte.','⚡','frio'],
+    [7,'Cerveja long neck',11.9,24,'Gelada, pra maior de 18 relaxar na espera.','🍺','alcool'],
+    [8,'Cerveja sem álcool',9.9,18,'O sabor da cerveja, zero álcool.','🍻','frio'],
+   ] as $r)$d->execute($r); }
+  $nodes=[
+   ['saudacao','conversa','Saudação','E aí, {nome}, beleza? 👋 Como é que eu posso te ajudar hoje?',[['📅 Agendar horário','agendar'],['✂️ Catálogo de cortes','cortes'],['🥤 Bebidas da casa','bebidas'],['Ver menu','menu']],60,860],
+   ['horarios-livres','pergunta','Tem horário?','Temos sim, {nome}! Quer que eu te mande o catálogo de cortes ou já escolhe o serviço que eu mostro os horários livres de verdade?',[['✂️ Manda o catálogo','cortes'],['📅 Agendar direto','agendar'],['🤔 Quiz do corte','quiz'],['Ver menu','menu']],300,860],
+   ['catalogo-oferta','mensagem','Oferta do catálogo','Te mando o catálogo completinho, {nome}: 15 cortes com foto, preço e tempo. Escolhe um que eu já agendo com ele. ✂️',[['✂️ Ver os 15 cortes','cortes'],['🤔 Não sei, faz o quiz','quiz'],['Ver menu','menu']],540,860],
+   ['bebidas','pergunta','Bebidas da casa','Temos sim, {nome}! ☕ Café, suco, água com e sem gás, energético, cappuccino e cerveja com e sem álcool. Quer que eu te mande o cardápio com os preços?',[['🥤 Manda o cardápio','bebidas_cardapio'],['📅 Agendar horário','agendar'],['Ver menu','menu']],780,860],
+   ['bebidas-cardapio','venda','Cardápio de bebidas','Cardápio da Dominus, {nome}: escolhe que eu deixo anotado pra tua visita e tu paga na casa. 🥤',[],1020,860],
+   ['bebida-anotada','venda','Bebida anotada','Anotado, {nome}! 🥤 {bebida} te esperando na visita. Paga na casa, sem pressa.',[['📅 Agendar horário','agendar'],['🥤 Outra bebida','bebidas_cardapio'],['Ver menu','menu']],1260,860],
+   ['acessibilidade','acessibilidade','Acessibilidade ∞','Aqui todo mundo é bem-vindo, {nome}. ∞ Nossa equipe tem treinamento para atender crianças neurodivergentes e clientes com necessidades sensoriais: atendimento no ritmo da criança, sem pressa, com pausa quando precisar e ambiente mais tranquilo nos horários calmos.',[['💙 Como é o atendimento?','crianca_neuro'],['🌿 Horário calmo','horario_calmo'],['📅 Agendar','agendar'],['Ver menu','menu']],60,1060],
+   ['crianca-neuro','acessibilidade','Criança neurodivergente','Pode trazer sem medo, {nome}. 💙 A gente conversa antes, mostra as ferramentas, deixa a criança tocar e se acostumar, e só começa quando ela estiver confortável. Se precisar parar no meio, para — sem estresse e sem cobrança extra pelo tempo.',[['📅 Agendar com calma','agendar'],['🌿 Horário calmo','horario_calmo'],['🙋 Falar com humano','humano'],['Ver menu','menu']],300,1060],
+   ['horario-calmo','acessibilidade','Horário calmo','Horário calmo é de manhã cedo ou no começo da tarde, {nome}, com a casa mais vazia e menos barulho. 🌿 Quer que eu já agende num desses?', [['📅 Agendar','agendar'],['Ver menu','menu']],540,1060],
+   ['lembrete','pergunta','Lembrete da vaga','Posso sim, {nome}! 🔔 Eu te mando uma mensagem quando estiver faltando pouco pra tua vaga. Com quanta antecedência tu quer o aviso?',[['🔔 30 min antes','lembrete:30'],['🔔 1 hora antes','lembrete:60'],['🔔 2 horas antes','lembrete:120'],['Ver menu','menu']],780,1060],
+   ['lembrete-confirmado','mensagem','Lembrete confirmado','Pode deixar comigo, {nome}! ✅ Lembrete registrado: eu te aviso {antecedencia} antes do teu horário. (Na demonstração o aviso fica registrado no sistema e aparece aqui quando tu voltar; em produção ele vai por WhatsApp.)',[['📅 Agendar horário','agendar'],['Ver menu','menu']],1020,1060],
+   ['pagamento','pergunta','Pagamento','Aceitamos Pix, cartão de crédito e débito e dinheiro, {nome}. 💳 Paga na casa, depois do corte — sem taxa escondida.',[['📅 Agendar','agendar'],['Ver menu','menu']],1260,1060],
+   ['estacionamento','conversa','Estacionamento','Tem estacionamento no local, {nome}. 🚗 Chega 5 min antes que a gente te recebe com café.',[['📅 Agendar','agendar'],['Ver menu','menu']],60,1260],
+   ['wifi','conversa','Wi-Fi','Tem Wi-Fi liberado na casa, {nome}. 📶 A senha fica no balcão e eu te passo na chegada.',[['Ver menu','menu']],300,1260],
+   ['acompanhante','conversa','Acompanhante','Pode trazer acompanhante sim, {nome}. 🪑 Tem sala de espera com café, suco e cerveja gelada pra quem espera.',[['🥤 Ver bebidas','bebidas'],['📅 Agendar','agendar'],['Ver menu','menu']],540,1260],
+   ['atraso','conversa','Atraso','Atrasou um pouquinho? Sem pânico, {nome}. ⏰ Avisa aqui que a gente segura tua vaga por até 10 minutos; passou disso, remarco contigo sem custo.',[['🗓️ Remarcar','remarcar_menu'],['Ver menu','menu']],780,1260],
+   ['primeira-vez','conversa','Primeira vez','Primeira vez na Dominus, {nome}? 💈 Chega 5 min antes, escolhe o corte no catálogo ou faz o quiz comigo, e o café de boas-vindas é por nossa conta.',[['🤔 Quiz do corte','quiz'],['✂️ Catálogo','cortes'],['📅 Agendar','agendar']],1020,1260],
+   ['alergia','acessibilidade','Alergia / pele sensível','Conta pra gente antes, {nome}: temos produtos hipoalergênicos e fazemos teste rápido na pele se tu quiser. 🌿 Tua segurança vem antes do estilo.',[['🙋 Falar com humano','humano'],['📅 Agendar','agendar'],['Ver menu','menu']],1260,1260],
+   ['crianca-corte','pergunta','Corte infantil','Corte infantil é com paciência e estilo, {nome}: R$ 35, uns 35 min, e a criança escolhe o desenho do acabamento. 🧒 Equipe treinada também pra crianças neurodivergentes, no ritmo delas.',[['📅 Agendar infantil','agendar'],['💙 Atendimento neurodivergente','crianca_neuro'],['Ver menu','menu']],60,1460],
+   ['fila-info','pergunta','Fila ao vivo','A fila da casa é ao vivo, {nome}: tu entra pelo site, acompanha tua posição e o tempo estimado, e quando faltar 1 a gente avisa. ⏳',[['📅 Prefiro agendar','agendar'],['Ver menu','menu']],300,1460],
+  ];
+  $st=$p->prepare('INSERT OR IGNORE INTO flow_nodes(slug,type,title,message,options,x,y,passes,clicks) VALUES(?,?,?,?,?,?,?,?,?)');
+  foreach($nodes as $n)$st->execute([$n[0],$n[1],$n[2],$n[3],json_encode($n[4],JSON_UNESCAPED_UNICODE),$n[5],$n[6],8,'{}']);
  }
  public static function seedExtras(PDO $p): void {
   // Clube: pontos e corte de sempre dos clientes demo
@@ -131,7 +175,7 @@ class Db {
  public static function seedFlow(PDO $p): void {
   $nodes=[
    ['inicio','gatilho','Início','',[],60,240],['boasvindas','mensagem','Boas-vindas','Fala, {nome}! Eu sou o Dom, da Barbearia Dominus. ✂️ Como posso te deixar no estilo hoje?',[],240,240],
-   ['menu','menu','Menu principal','Escolhe aí embaixo ou digita do teu jeito, tipo: "quero cortar sábado de manhã".',[['📅 Agendar horário','agendar'],['🛍️ Loja Dominus','loja'],['👑 Clube Dominus','clube'],['🎁 Indicar amigo','indicacao'],['🎁 Tenho código de indicação','indicacao_usar'],['🗓️ Cancelar/remarcar','cancelar_menu'],['⭐ Avaliar meu corte','avaliacao'],['🙋 Falar com humano','humano']],460,240],
+   ['menu','menu','Menu principal','Escolhe aí embaixo ou digita do teu jeito, tipo: "quero cortar sábado de manhã".',[['📅 Agendar horário','agendar'],['🛍️ Loja Dominus','loja'],['👑 Clube Dominus','clube'],['🎁 Indicar amigo','indicacao'],['🎁 Tenho código de indicação','indicacao_usar'],['🗓️ Cancelar/remarcar','cancelar_menu'],['⭐ Avaliar meu corte','avaliacao'],['🥤 Bebidas da casa','bebidas'],['∞ Acessibilidade','acessibilidade'],['🔔 Lembrete da vaga','lembrete'],['🙋 Falar com humano','humano']],460,240],
    ['agendar','agendamento','Agendar: serviço','Qual serviço vai ser, {nome}?',[],700,80],
    ['barbeiro','agendamento','Agendar: barbeiro','Com quem tu quer cortar?',[],920,80],
    ['dia','agendamento','Agendar: dia','Qual dia fica melhor?',[],1140,80],

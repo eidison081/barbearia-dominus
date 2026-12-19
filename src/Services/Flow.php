@@ -8,18 +8,30 @@ class Flow {
  function node(string $slug): array { $s=$this->p->prepare('SELECT * FROM flow_nodes WHERE slug=?');$s->execute([$slug]);$n=$s->fetch(); if(!$n) throw new \Exception("bloco $slug"); $n['options']=json_decode($n['options'],true)?:[]; return $n; }
  function hit(string $slug,string $click=''): void { $this->visited[]=$slug; $this->p->prepare('UPDATE flow_nodes SET passes=passes+1 WHERE slug=?')->execute([$slug]);
   if($click!==''){ $n=$this->node($slug); $c=json_decode($n['clicks'],true)?:[]; $c[$click]=($c[$click]??0)+1; $this->p->prepare('UPDATE flow_nodes SET clicks=? WHERE slug=?')->execute([json_encode($c,JSON_UNESCAPED_UNICODE),$slug]); } }
- function render(string $msg,array $st): string { $map=['{nome}'=>$st['name']??'campeão','{servico}'=>$st['service_name']??'','{barbeiro}'=>$st['barber_name']??'','{horario}'=>$st['when']??'','{codigo}'=>$st['code']??'','{total}'=>isset($st['total'])?'R$ '.number_format($st['total'],2,',','.'):'','{creditos}'=>($vc=$this->verifiedClient($st))?(int)$vc['credits']:0];
+ function render(string $msg,array $st): string { $map=['{nome}'=>$st['name']??'campeão','{servico}'=>$st['service_name']??'','{barbeiro}'=>$st['barber_name']??'','{horario}'=>$st['when']??'','{codigo}'=>$st['code']??'','{total}'=>isset($st['total'])?'R$ '.number_format($st['total'],2,',','.'):'','{creditos}'=>($vc=$this->verifiedClient($st))?(int)$vc['credits']:0,'{bebida}'=>$st['drink_name']??'','{antecedencia}'=>$st['reminder_label']??''];
   return strtr($msg,$map); }
  function say(string $slug,array $st): string { $n=$this->node($slug); $this->hit($slug); return $this->render($n['message'],$st); }
  function opts(string $slug): array { $o=array_map(fn($o)=>['label'=>$o[0],'value'=>$o[1]],$this->node($slug)['options']);
   if($slug==='menu'){ $vals=array_column($o,'value');
    if(!in_array('cortes',$vals)) array_splice($o,1,0,[['label'=>'✂️ Catálogo de cortes','value'=>'cortes'],['label'=>'🤔 Não sei qual corte (quiz)','value'=>'quiz']]);
    if(!in_array('indicacao_usar',$vals)) $o[]=['label'=>'🎁 Tenho código de indicação','value'=>'indicacao_usar'];
-   if(!in_array('cancelar_menu',$vals)) $o[]=['label'=>'🗓️ Cancelar/remarcar','value'=>'cancelar_menu']; }
+   if(!in_array('cancelar_menu',$vals)) $o[]=['label'=>'🗓️ Cancelar/remarcar','value'=>'cancelar_menu'];
+   if(!in_array('bebidas',$vals)) $o[]=['label'=>'🥤 Bebidas da casa','value'=>'bebidas'];
+   if(!in_array('acessibilidade',$vals)) $o[]=['label'=>'∞ Acessibilidade','value'=>'acessibilidade'];
+   if(!in_array('lembrete',$vals)) $o[]=['label'=>'🔔 Lembrete da vaga','value'=>'lembrete']; }
   return $o; }
  function services(): array { return $this->p->query('SELECT * FROM services')->fetchAll(); }
  function barbers(): array { return $this->p->query('SELECT * FROM barbers')->fetchAll(); }
  function products(): array { return $this->p->query('SELECT * FROM products')->fetchAll(); }
+ function drinks(): array { return $this->p->query('SELECT * FROM drinks ORDER BY category,id')->fetchAll(); }
+ function drinkOpts(): array { $o=[];
+  foreach($this->drinks() as $d){ if((int)$d['stock']>0)
+   $o[]=['label'=>$d['emoji'].' '.$d['name'].' — '.((float)$d['price']>0?'R$ '.number_format($d['price'],2,',','.'):'por conta da casa'),'value'=>'drink:'.$d['id']]; }
+  $o[]=['label'=>'Voltar ao menu','value'=>'menu']; return $o; }
+ function reminderLabel(int $min): string { return $min>=1440?'1 dia':($min>=60?($min/60).' hora'.($min>60?'s':''):$min.' min'); }
+ function nextAppointment(string $phone): ?array {
+  $q=$this->p->prepare("SELECT * FROM appointments WHERE phone=? AND status='confirmado' AND date>=? ORDER BY date,time LIMIT 1");
+  $q->execute([$phone,Extras::todayRecife()]); return $q->fetch()?:null; }
  function cuts(): array { return $this->p->query('SELECT * FROM cuts ORDER BY popularity DESC')->fetchAll(); }
  function cutBySlug(string $slug): ?array { $q=$this->p->prepare('SELECT * FROM cuts WHERE slug=?');$q->execute([$slug]);return $q->fetch()?:null; }
  function findCut(string $txt): ?array { $t=strtr(mb_strtolower($txt),['á'=>'a','à'=>'a','â'=>'a','ã'=>'a','é'=>'e','ê'=>'e','í'=>'i','ó'=>'o','ô'=>'o','õ'=>'o','ú'=>'u','ç'=>'c']);
@@ -107,7 +119,8 @@ class Flow {
   $pending=$st['pending_after_verify']??'menu'; unset($st['pending_after_verify']);
   if($pending==='cancel') return $this->doCancel($st,(string)($st['pending_code']??''));
   if($pending==='reschedule') return $this->doRescheduleStart($st,(string)($st['pending_code']??''));
-  if(in_array($pending,['club_join','club_use','indicacao'],true)) return $this->choice($st,$pending,'menu');
+  if(in_array($pending,['club_join','club_use','indicacao','lembrete'],true)) return $this->choice($st,$pending,'menu');
+  if(str_starts_with($pending,'lembrete:')) return $this->choice($st,$pending,'menu');
   $msgs=[];$phone=$st['phone'];
   $nt=$this->p->prepare('SELECT * FROM notifications WHERE phone=? AND seen=0 ORDER BY id');
   $nt->execute([$phone]);
@@ -181,8 +194,37 @@ class Flow {
      $msgs[]='Eu sou o Dom! 💈 Mascote e atendente da Barbearia Dominus. E tu, como se chama?';
      if(empty($st['name'])){ $st['step']='name'; return $this->out($msgs,[],$st,'acenar'); }
      return $this->out($msgs,$menuOpts,$st,'acenar'); }
-   if(preg_match('/^(oi|olá|ola|eae|e aí|fala|bom dia|boa tarde|boa noite)\b/',$txt)){
-     $msgs[]='Fala, '.($st['name']??'campeão').'! 👋 Que bom te ver na Dominus. Quer agendar um corte ou só dar uma olhada?';
+   // teia grande: bebidas, acessibilidade, lembrete e papo do dia a dia
+   if(preg_match('/neurodiverg|autis|tdah|defici|acessib|sensorial|síndrome de down|sindrome de down/',$txt)){
+     $st['step']='menu'; return $this->out([$this->say('acessibilidade',$st)],$this->opts('acessibilidade'),$st,'joinha'); }
+   if(preg_match('/alergia|pele sensível|pele sensivel|dermatite/',$txt)){
+     $st['step']='menu'; return $this->out([$this->say('alergia',$st)],$this->opts('alergia'),$st,'pensar'); }
+   if(preg_match('/lembrete|lembrar|me avisa|avisar|avisa quando|faltando pouco|mensagem antes|me chama antes/',$txt)){
+     return $this->choice($st,'lembrete','menu'); }
+   if(preg_match('/bebida|café|cafe|cappuccino|suco|água|agua|energético|energetico|cerveja|refrigerante|gelada|pra beber|para beber/',$txt)){
+     if(preg_match('/cardápio|cardapio|preço|preco|quanto custa|catálogo|valor/',$txt))
+      return $this->choice($st,'bebidas_cardapio','menu');
+     $st['step']='menu'; return $this->out([$this->say('bebidas',$st)],$this->opts('bebidas'),$st,'joinha'); }
+   if(preg_match('/tem horário|tem horario|horário disponível|horario disponivel|tem vaga|vaga (hoje|amanhã|amanha|disponível|disponivel)/',$txt)){
+     $st['step']='menu'; return $this->out([$this->say('horarios-livres',$st)],$this->opts('horarios-livres'),$st,'apontar'); }
+   if(preg_match('/pagamento|aceita pix|pix|cartão|cartao|dinheiro|débito|debito|crédito/',$txt) && !preg_match('/clube|crédito do clube/',$txt)){
+     $st['step']='menu'; return $this->out([$this->say('pagamento',$st)],$this->opts('pagamento'),$st,'joinha'); }
+   if(preg_match('/estacionamento|onde (eu )?paro|deixar o carro/',$txt)){
+     $st['step']='menu'; return $this->out([$this->say('estacionamento',$st)],$this->opts('estacionamento'),$st,'apontar'); }
+   if(preg_match('/wi-?fi|internet/',$txt)){
+     $st['step']='menu'; return $this->out([$this->say('wifi',$st)],$this->opts('wifi'),$st,'joinha'); }
+   if(preg_match('/acompanhante|levar (minha|meu|a|o)|esperar (lá|la|aí|ai)|sala de espera/',$txt)){
+     $st['step']='menu'; return $this->out([$this->say('acompanhante',$st)],$this->opts('acompanhante'),$st,'joinha'); }
+   if(preg_match('/atraso|atrasar|vou atrasar|chegar atrasado/',$txt)){
+     $st['step']='menu'; return $this->out([$this->say('atraso',$st)],$this->opts('atraso'),$st,'pensar'); }
+   if(preg_match('/primeira vez|nunca (fui|vim)|sou novo/',$txt)){
+     $st['step']='menu'; return $this->out([$this->say('primeira-vez',$st)],$this->opts('primeira-vez'),$st,'acenar'); }
+   if(preg_match('/criança|crianca|infantil|meu filho|minha filha|filho|filha/',$txt) && !preg_match('/agendar|cortar|corte/',$txt)){
+     $st['step']='menu'; return $this->out([$this->say('crianca-corte',$st)],$this->opts('crianca-corte'),$st,'joinha'); }
+   if(preg_match('/fila|espera|quantos (tem|na frente)|posição/',$txt) && !preg_match('/agendar/',$txt)){
+     $st['step']='menu'; return $this->out([$this->say('fila-info',$st)],$this->opts('fila-info'),$st,'apontar'); }
+   if(preg_match('/^(oi|olá|ola|eae|e aí|e ai|fala|opa|salve|bom dia|boa tarde|boa noite)\b/',$txt)){
+     $msgs[]=$this->say('saudacao',$st);
      if(empty($st['name'])){ $msgs[]='Ah, e como tu se chama?'; $st['step']='name'; return $this->out($msgs,[],$st,'acenar'); }
      $st['step']='menu'; return $this->out($msgs,$menuOpts,$st,'acenar'); }
    if(preg_match('/tudo bem|como você está|como vc ta|beleza\?/',$txt)){
@@ -256,7 +298,7 @@ class Flow {
      $cli=$this->clientByPhone($st['phone']);
      $nq=$this->p->prepare('SELECT COUNT(*) FROM notifications WHERE phone=? AND seen=0');
      $nq->execute([$st['phone']]); $hasNotif=(int)$nq->fetchColumn()>0;
-     if($cli||$hasNotif||in_array($pending,['club_join','club_use','indicacao'],true)){
+     if($cli||$hasNotif||in_array($pending,['club_join','club_use','indicacao','lembrete'],true)||str_starts_with($pending,'lembrete:')){
       if(!$cli) $this->p->prepare('INSERT OR IGNORE INTO clients(name,phone,tags) VALUES(?,?,?)')
        ->execute([$st['name']??'Cliente',$st['phone'],'novo']);
       return $this->startVerify($st,$pending); }
@@ -436,6 +478,56 @@ class Flow {
   if($choice==='day_back'){ $st['step']='day'; $opts=[]; for($i=0;$i<7;$i++){$d=strtotime("+$i days");if(date('w',$d)==='0')continue;$opts[]=['label'=>ucfirst($this->weekday($d)).' '.date('d/m',$d),'value'=>'day:'.date('Y-m-d',$d)];}
     return $this->out([$this->say('dia',$st)],$opts,$st,'apontar'); }
   if($choice==='confirm_yes'){ return $this->book($st); }
+  if($choice==='bebidas'){ $st['step']='menu';
+    return $this->out([$this->say('bebidas',$st)],$this->opts('bebidas'),$st,'joinha'); }
+  if($choice==='bebidas_cardapio'){ $st['step']='bebidas';
+    $lines=[]; foreach($this->drinks() as $d)
+     $lines[]=$d['emoji'].' '.$d['name'].' — '.((float)$d['price']>0?'R$ '.number_format($d['price'],2,',','.'):'por conta da casa')
+      .((int)$d['stock']<=0?' (esgotou)':'');
+    return $this->out([$this->say('bebidas-cardapio',$st),implode("\n",$lines)],$this->drinkOpts(),$st,'apontar'); }
+  if(str_starts_with($choice,'drink:')){ $id=(int)substr($choice,6);
+    $q=$this->p->prepare('SELECT * FROM drinks WHERE id=?');$q->execute([$id]);$d=$q->fetch();
+    if(!$d||(int)$d['stock']<=0) return $this->out(['Essa bebida acabou 😬 Quer outra do cardápio?'],
+     [['🥤 Ver cardápio','bebidas_cardapio'],['Menu','menu']],$st,'pensar');
+    if($d['category']==='alcool') $age=' (só pra maior de 18, combinado? 🍺)'; else $age='';
+    $code=Extras::uniqueCode($this->p,'BEB-','orders');
+    $this->p->exec('BEGIN IMMEDIATE');
+    try{ $u=$this->p->prepare('UPDATE drinks SET stock=stock-1 WHERE id=? AND stock>0');$u->execute([$id]);
+     if($u->rowCount()===0){ $this->p->exec('ROLLBACK');
+      return $this->out(['Essa bebida acabou 😬 Quer outra?'],[['🥤 Ver cardápio','bebidas_cardapio'],['Menu','menu']],$st,'pensar'); }
+     $this->p->prepare('INSERT INTO orders(code,client_name,phone,items,total,created_at) VALUES(?,?,?,?,?,?)')
+      ->execute([$code,mb_substr($st['name']??'Cliente',0,60),preg_replace('/\D/','',$st['phone']??''),
+       json_encode([['id'=>$id,'name'=>$d['name'],'qty'=>1,'price'=>$d['price'],'drink'=>true]],JSON_UNESCAPED_UNICODE),$d['price'],date('c')]);
+     $this->p->exec('COMMIT');
+    }catch(\Throwable $e){ $this->p->exec('ROLLBACK'); throw $e; }
+    $st['drink_name']=$d['name']; $st['step']='menu';
+    return $this->out([$this->say('bebida-anotada',$st).$age],$this->opts('bebida-anotada'),$st,'comemorar'); }
+  if(in_array($choice,['acessibilidade','crianca_neuro','horario_calmo','pagamento','estacionamento','wifi','acompanhante','atraso','primeira_vez','alergia','crianca_corte','fila_info','horarios_livres','catalogo_oferta'],true)){
+    $slug=str_replace('_','-',$choice); $st['step']='menu';
+    return $this->out([$this->say($slug,$st)],$this->opts($slug),$st,'joinha'); }
+  if($choice==='lembrete'){
+    if(empty($st['phone'])){ $st['pending_after_verify']='lembrete'; $st['step']='phone';
+     return $this->out(['Posso sim! 🔔 Pra eu te mandar o lembrete, me passa teu WhatsApp (DDD + número).'],[],$st,'pensar'); }
+    $next=$this->nextAppointment($this->normalizePhone((string)$st['phone']));
+    $msgs=[$this->say('lembrete',$st)];
+    if($next) $msgs[]='Teu próximo horário: '.date('d/m',strtotime($next['date'])).' às '.$next['time'].' (código '.$next['code'].').';
+    else $msgs[]='Ainda não tens agendamento ativo: registro tua preferência e, quando tu agendar, o lembrete já fica valendo pra essa vaga.';
+    $st['step']='menu'; return $this->out($msgs,$this->opts('lembrete'),$st,'pensar'); }
+  if(str_starts_with($choice,'lembrete:')){ $min=(int)substr($choice,9);
+    if(!in_array($min,[15,30,60,120,1440],true)) return $this->out(['Antecedência inválida 😬 Escolhe uma da lista:'],
+     $this->opts('lembrete'),$st,'pensar');
+    if(empty($st['phone'])){ $st['pending_after_verify']='lembrete:'.$min; $st['step']='phone';
+     return $this->out(['Fechado! 🔔 Me passa teu WhatsApp (DDD + número) que eu registro o lembrete.'],[],$st,'pensar'); }
+    $phone=$this->normalizePhone((string)$st['phone']);
+    $next=$this->nextAppointment($phone);
+    $this->p->prepare("DELETE FROM reminders WHERE phone=? AND status='pendente' AND COALESCE(appointment_id,0)=COALESCE(?,0)")
+     ->execute([$phone,$next['id']??null]);
+    $this->p->prepare('INSERT INTO reminders(phone,name,appointment_id,minutes_before,status,created_at) VALUES(?,?,?,?,?,?)')
+     ->execute([$phone,mb_substr($st['name']??'Cliente',0,60),$next['id']??null,$min,'pendente',date('c')]);
+    $st['reminder_minutes']=$min; $st['reminder_label']=$this->reminderLabel($min); $st['step']='menu';
+    $msgs=[$this->say('lembrete-confirmado',$st)];
+    if($next) $msgs[]='Vale pro teu horário de '.date('d/m',strtotime($next['date'])).' às '.$next['time'].'.';
+    return $this->out($msgs,$this->opts('lembrete-confirmado'),$st,'comemorar'); }
   if($choice==='loja'){ $this->hit('menu','🛍️ Loja Dominus'); $st['step']='shop'; $msgs[]=$this->say('loja',$st); $opts=[];
     foreach($this->products() as $pr){ if($pr['stock']>0)$opts[]=['label'=>$pr['emoji'].' '.$pr['name'].' — R$ '.number_format($pr['price'],2,',','.'),'value'=>'product:'.$pr['id']]; }
     $opts[]=['label'=>'Voltar ao menu','value'=>'menu']; return $this->out($msgs,$opts,$st,'apontar'); }
@@ -604,6 +696,10 @@ class Flow {
     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
     ->execute([$code,mb_substr($st['name']??'Cliente',0,60),$phone,$serviceId,$barberId,$date,$time,$price,
      date('c'),$cutId,$duration,$benefits,$creditUsed,$referralCode]);
+   $apptId=(int)$this->p->lastInsertId();
+   if(!empty($st['reminder_minutes'])&&$phone!=='')
+    $this->p->prepare('INSERT INTO reminders(phone,name,appointment_id,minutes_before,status,created_at) VALUES(?,?,?,?,?,?)')
+     ->execute([$phone,mb_substr($st['name']??'Cliente',0,60),$apptId,(int)$st['reminder_minutes'],'pendente',date('c')]);
    if($referralCode){
     $rq=$this->p->prepare("SELECT * FROM referrals WHERE code=? AND COALESCE(status,'pendente')='pendente' ORDER BY id DESC");
     $rq->execute([$referralCode]); $ref=$rq->fetch();
@@ -638,7 +734,7 @@ class Flow {
   $msgs[]='💰 Valor fechado: R$ '.number_format($price,2,',','.')
    .($quote['labels']?' ('.implode(' · ',$quote['labels']).')':'')
    .'. Serviço de '.$duration.' min, cadeira reservada sem sobreposição.';
-  $opts=[['Voltar ao menu','menu']];
+  $opts=[['🔔 Me lembra antes da vaga','lembrete'],['🥤 Bebida pra visita','bebidas'],['Voltar ao menu','menu']];
   if($prod){ $msgs[]='Dom vendedor aqui 😎 Pra manter esse '.($st['cut_name']??'corte').' na régua, leva '.$prod['name'].' por R$ '.number_format($prod['price'],2,',','.').'? Separo pra ti retirar no dia.';
    array_unshift($opts,['🛍️ Quero '.$prod['name'],'product:'.$prod['id']]); }
   return $this->out($msgs,$opts,$st,'comemorar'); }

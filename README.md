@@ -72,3 +72,27 @@ Página, catálogo, loja, fila, avaliações, simulador e fluxo do Dom são
 públicos para o professor avaliar. Painel, Teia e Modo TV também ficam
 abertos nesta demonstração (link no rodapé), com dados simulados e
 telefones mascarados — não usar assim em produção.
+
+## Teia grande (19/12/2026)
+A teia do fluxo virou uma verdadeira teia de aranha: **40 blocos** ligados
+(migração `seed_version=3`, idempotente — só adiciona, nunca sobrescreve
+edição feita na Teia). Novos ramos, todos editáveis na Teia e obedecidos
+pelo Dom na hora:
+- **Saudação**: "oi" → "E aí, {nome}, beleza? Como é que eu posso te ajudar hoje?"
+- **Tem horário?** → "Temos sim! Quer que eu te mande o catálogo?" (catálogo/quiz/agendar)
+- **Bebidas da casa**: café, suco, água com e sem gás, energético, cappuccino
+  e cerveja com e sem álcool — cardápio com preços (tabela `drinks`, 8 itens),
+  pedido anotado pra visita com baixa de estoque; também na `/loja` e no painel.
+- **Acessibilidade ∞**: equipe com treinamento para atender crianças
+  neurodivergentes, atendimento no ritmo da criança e horário calmo.
+  Símbolo ∞ no hero, seção própria na página e rodapé; botões abrem o Dom
+  já no assunto (`data-choice`).
+- **Lembrete da vaga**: cliente pede, Dom confirma ("pode deixar comigo"),
+  escolhe antecedência (30 min/1h/2h), registro na tabela `reminders`
+  ligado ao agendamento (ou preferência que liga sozinha no próximo booking).
+  Disparo quando falta pouco: painel → "Disparar lembretes vencidos"
+  (`POST /api/lembretes/disparar`) gera o aviso no sistema — na demonstração
+  ele aparece quando o cliente volta pelo telefone; em produção, WhatsApp/SMS.
+- Papo do dia a dia: pagamento/Pix, estacionamento, Wi-Fi, acompanhante,
+  atraso, primeira vez, alergia, corte infantil e fila ao vivo.
+Suíte: `php tests/run.php` — 157 testes.

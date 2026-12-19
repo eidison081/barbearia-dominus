@@ -110,6 +110,30 @@ class Extras {
   return ['grid'=>$grid,'days'=>$days,'max'=>$max,'peak'=>$peak,'weak'=>$weak,
    'suggestion'=>$weak?'Promoção relâmpago '.$weak['day'].' de '.$weak['band'].': Clube com −15% fora de pico pra encher a cadeira.':''];
  }
+ /* Lembretes da vaga: vencidos viram aviso registrado no sistema
+    (demo). Em produção, o mesmo disparo vai por WhatsApp/SMS. */
+ public static function dueReminders(PDO $p,?int $now=null): array {
+  $now=$now?:time(); $out=[];
+  $rows=$p->query("SELECT r.*,a.code,a.date,a.time,a.barber_id FROM reminders r
+   LEFT JOIN appointments a ON a.id=r.appointment_id
+   WHERE r.status='pendente' ORDER BY r.id")->fetchAll();
+  foreach($rows as $r){ if(empty($r['date'])) continue;
+   $when=strtotime($r['date'].' '.$r['time']); if($when===false) continue;
+   if($now>=$when-(int)$r['minutes_before']*60&&$now<$when) $out[]=$r; }
+  return $out; }
+ public static function dispatchReminders(PDO $p,?int $now=null): int {
+  $n=0;
+  foreach(self::dueReminders($p,$now) as $r){
+   $bq=$p->prepare('SELECT name FROM barbers WHERE id=?');$bq->execute([(int)$r['barber_id']]);
+   $msg='🔔 Lembrete Dominus, '.$r['name'].'! Faltam cerca de '.$r['minutes_before']
+    .' min pra tua vaga: hoje às '.$r['time'].' com '.$bq->fetchColumn()
+    .' (código '.$r['code'].'). Chega 5 min antes que o café é por nossa conta. ☕ (aviso demonstrativo no sistema)';
+   $p->prepare('INSERT INTO notifications(phone,name,type,message,created_at) VALUES(?,?,?,?,?)')
+    ->execute([$r['phone'],$r['name'],'lembrete',$msg,date('c')]);
+   $p->prepare("UPDATE reminders SET status='enviado',sent_at=? WHERE id=? AND status='pendente'")
+    ->execute([date('c'),$r['id']]);
+   $n++; }
+  return $n; }
  public static function report(PDO $p,?string $today=null): array {
   $today=$today?:self::todayRecife();
   $since=date('Y-m-d',strtotime($today.' -13 days'));

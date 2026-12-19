@@ -56,7 +56,7 @@ if($uri==='/api/teia/save'){ $slug=(string)($body['slug']??''); $msg=trim((strin
 if($uri==='/api/teia/pos'){ $slug=(string)($body['slug']??'');
  if($method!=='POST'||!is_numeric($body['x']??null)||!is_numeric($body['y']??null)){$json(['ok'=>false],422);exit;}
  $p->prepare('UPDATE flow_nodes SET x=?,y=? WHERE slug=?')
-  ->execute([max(-200,min(3000,(float)$body['x'])),max(-200,min(2000,(float)$body['y'])),$slug]);
+  ->execute([max(-200,min(3000,(float)$body['x'])),max(-200,min(2600,(float)$body['y'])),$slug]);
  $json(['ok'=>true]); exit; }
 if($uri==='/api/teia/restore'){ $s=$p->prepare('SELECT snapshot FROM flow_versions WHERE id=?');$s->execute([(int)($body['id']??0)]);
  $snap=json_decode((string)$s->fetchColumn(),true);
@@ -95,6 +95,8 @@ if($uri==='/api/avisos'){ $phone=preg_replace('/\D/','',(string)($_GET['phone']?
   $json(['ok'=>false,'error'=>'Verificação de telefone necessária.'],403);exit;}
  $q=$p->prepare('SELECT type,message,created_at,seen FROM notifications WHERE phone=? ORDER BY id DESC LIMIT 20');
  $q->execute([$phone]); $json(['ok'=>true,'avisos'=>$q->fetchAll()]); exit; }
+if($uri==='/api/lembretes/disparar'){ if($method!=='POST'){$json(['ok'=>false],405);exit;}
+ $json(['ok'=>true,'enviados'=>Extras::dispatchReminders($p)]); exit; }
 if($uri==='/api/fila'){
  if($method==='POST'){
   $name=mb_substr(trim((string)($body['name']??'')),0,60);
@@ -305,6 +307,7 @@ if($uri==='/'||$uri==='/fluxo'){ head('Início'); ?>
   <div class="cta"><button class="btn gold big" data-open-flow>💈 Agendar com o Dom</button>
   <a class="btn ghost big" href="/loja">Loja Dominus</a>
   <a class="btn ghost big" href="https://wa.me/<?=$e($cfg['whatsapp'])?>?text=Ol%C3%A1!%20Quero%20agendar%20na%20Dominus" target="_blank" rel="noopener">WhatsApp</a></div>
+  <p class="access-badge"><span aria-hidden="true">∞</span> Atendemos crianças neurodivergentes · equipe treinada · horário calmo</p>
  </div>
  <div class="hero-stats"><div><b>15</b><span>cortes no catálogo</span></div><div><b>3</b><span>barbeiros mestres</span></div><div><b>1 min</b><span>pra agendar no papo</span></div><div><b>Clube</b><span>4 cortes / mês</span></div></div>
 </section>
@@ -336,6 +339,18 @@ if($uri==='/'||$uri==='/fluxo'){ head('Início'); ?>
   <blockquote class="quote tilt-r">“O Dom agendou em 1 minuto e o corte ficou absurdo.”<cite>— Carlos M. ⭐⭐⭐⭐⭐ <small>(depoimento demonstrativo)</small></cite></blockquote>
   <blockquote class="quote tilt-l">“Clube Dominus vale cada centavo, nunca fico sem horário.”<cite>— Rafael T. ⭐⭐⭐⭐⭐ <small>(depoimento demonstrativo)</small></cite></blockquote>
   </div></div></section>
+
+<section class="band access-band" id="acessibilidade"><span class="ghost-num light" aria-hidden="true">∞</span>
+ <div class="wrap access-grid">
+  <div class="access-symbol-big" aria-hidden="true">∞</div>
+  <div><p class="eyebrow">Acessibilidade · todo mundo bem-vindo</p><h2 class="display">Corte no ritmo <em>da criança</em></h2>
+   <p>Nossa equipe tem <strong>treinamento para atender crianças neurodivergentes</strong> e clientes com
+   necessidades sensoriais: conversa antes, ferramentas mostradas sem pressa, pausa quando precisar
+   e <strong>horário calmo</strong> de manhã cedo ou no começo da tarde, com a casa mais vazia e menos barulho.
+   Se precisar parar no meio, para — sem estresse e sem cobrança extra pelo tempo.</p>
+   <div class="cta"><button class="btn gold big" data-open-flow data-choice="acessibilidade">💙 Falar com o Dom</button>
+   <button class="btn ghost big" data-open-flow data-choice="crianca_neuro">Como é o atendimento?</button></div></div>
+ </div></section>
 
 <section class="band club-band" id="clube"><span class="ghost-num light" aria-hidden="true">03</span>
  <div class="wrap club-grid">
@@ -463,7 +478,15 @@ if($uri==='/loja'){ head('Loja'); ?><section class="shop-hero"><div class="wrap"
 <p><?=htmlspecialchars($pr['descr'])?></p><p class="price"><?=$money($pr['price'])?></p>
 <p><?=$pr['stock']>0?($pr['stock']<=3?'<span class="badge">🔥 últimas '.$pr['stock'].' unidades</span>':'Em estoque'):'<span class="badge">Esgotado</span>'?></p>
 <?php if($pr['stock']>0):?><button class="btn" onclick="addCart(<?=(int)$pr['id']?>,<?=htmlspecialchars(json_encode($pr['name'],JSON_UNESCAPED_UNICODE),ENT_QUOTES)?>,<?=(float)$pr['price']?>)">Adicionar</button><?php endif;?>
-</article><?php endforeach;?></div></section>
+</article><?php endforeach;?></div>
+<h3 class="drinks-title">🥤 Bebidas da casa</h3>
+<p>Café, suco, água com e sem gás, energético, cappuccino e cerveja com e sem álcool — pede pro Dom que ele deixa anotado pra tua visita.</p>
+<div class="shelf shelf-all"><?php $drinks=$p->query('SELECT * FROM drinks ORDER BY category,id')->fetchAll();
+foreach($drinks as $n=>$d):?><article class="shelf-card tilt-<?=$n%2?'r':'l'?>">
+<h3><?=$e($d['emoji'])?> <?=htmlspecialchars($d['name'])?></h3><p><?=htmlspecialchars($d['descr'])?></p>
+<p class="price"><?=(float)$d['price']>0?$money($d['price']):'Por conta da casa'?></p>
+<p><?=$d['stock']>0?'Em estoque':'<span class="badge">Esgotou</span>'?></p>
+<button class="btn" data-open-flow data-choice="drink:<?=(int)$d['id']?>">Pedir pro Dom</button></article><?php endforeach;?></div></section>
 <script>const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let cart={};function addCart(id,name,price){cart[id]=cart[id]||{id,name,price,qty:0};cart[id].qty++;render();}
 function render(){const items=Object.values(cart);document.querySelector('#cart').innerHTML=items.length?
@@ -575,6 +598,24 @@ $notifs=$p->query('SELECT * FROM notifications ORDER BY id DESC LIMIT 8')->fetch
 <td><?=htmlspecialchars($w['notified_message']??'—')?></td></tr><?php endforeach;?></table>
 <?php else:?><p>Ninguém na fila de espera agora. Quando um horário lotar, o Dom oferece a fila; ao cancelar/remarcar, o primeiro da fila é avisado aqui no sistema.</p><?php endif;?>
 <?php foreach($notifs as $n):?><div class="alert">🔔 <?=htmlspecialchars($n['message'])?> <small><?=htmlspecialchars(substr($n['created_at'],0,16))?></small></div><?php endforeach;?>
+<h3>🥤 Bebidas da casa</h3><table><tr><th>Bebida</th><th>Estoque</th><th>Preço</th></tr>
+<?php foreach($p->query('SELECT * FROM drinks ORDER BY category,id')->fetchAll() as $d):?>
+<tr><td><?=$e($d['emoji'])?> <?=htmlspecialchars($d['name'])?></td>
+<td><?=$d['stock']<=3?'<span class="badge">⚠️ '.$e($d['stock']).'</span>':$e($d['stock'])?></td>
+<td><?=(float)$d['price']>0?$money($d['price']):'grátis'?></td></tr><?php endforeach;?></table>
+<h3>🔔 Lembretes da vaga</h3>
+<p><button class="btn gold" id="reminders-fire" type="button">▶ Disparar lembretes vencidos</button>
+<span id="reminders-msg" role="status"></span></p>
+<?php $rems=$p->query("SELECT r.*,a.code,a.date,a.time FROM reminders r LEFT JOIN appointments a ON a.id=r.appointment_id ORDER BY r.id DESC LIMIT 12")->fetchAll(); ?>
+<?php if($rems):?><table><tr><th>Cliente</th><th>Telefone</th><th>Vaga</th><th>Antecedência</th><th>Status</th></tr>
+<?php foreach($rems as $r):?><tr><td><?=htmlspecialchars($r['name'])?></td>
+<td><span class="masked-phone">****-<?=htmlspecialchars(substr(preg_replace('/\D/','',$r['phone']),-4))?></span></td>
+<td><?=$r['code']?date('d/m',strtotime($r['date'])).' '.$e($r['time']).' · '.$e($r['code']):'preferência registrada'?></td>
+<td><?=$e($r['minutes_before'])?> min</td><td><span class="badge"><?=$e($r['status'])?></span></td></tr><?php endforeach;?></table>
+<?php else:?><p>Nenhum lembrete registrado. No fluxo, o cliente pede “me avisa quando faltar pouco pra minha vaga” e o Dom registra aqui.</p><?php endif;?>
+<script>document.querySelector('#reminders-fire').onclick=async()=>{
+ const d=await(await fetch('/api/lembretes/disparar',{method:'POST'})).json();
+ document.querySelector('#reminders-msg').textContent=d.ok?' ✅ '+d.enviados+' lembrete(s) disparado(s) (aviso registrado no sistema).':' ⚠️ Erro';};</script>
 <h3>Clientes, etiquetas, aniversário e retorno</h3><table><tr><th>Nome</th><th>Etiquetas</th><th>Clube</th><th>Créditos</th><th>Última visita</th><th>Ação</th></tr>
 <?php foreach($clients as $c): $sumido=$c['last_visit']&&strtotime($c['last_visit'])<strtotime('-30 days'); $aniv=$c['birthday']===date('m-d');?>
 <tr><td><?=htmlspecialchars($c['name'])?></td><td><?=htmlspecialchars($c['tags'])?><?=$aniv?' <span class="badge">🎂 hoje</span>':''?><?=$sumido?' <span class="badge">sumido</span>':''?></td>
@@ -583,7 +624,7 @@ $notifs=$p->query('SELECT * FROM notifications ORDER BY id DESC LIMIT 8')->fetch
 </section><?php foot($cfg); exit; }
 if($uri==='/teia'){ head('Teia do fluxo'); ?>
 <section class="teia-head"><h2>Teia <em>do fluxo</em> 🕸️</h2>
-<p>Arrasta os blocos, clica pra editar a mensagem do Dom e salva: o fluxo real obedece na hora. Testa na conversa do Dom e vê o caminho <strong>acender em dourado</strong>. Blocos mais usados brilham mais.</p>
+<p>Uma verdadeira teia de aranha: <strong><?=count($p->query('SELECT slug FROM flow_nodes')->fetchAll())?> blocos</strong> ligados — saudação, agendamento, catálogo, bebidas, acessibilidade ∞, lembrete da vaga, clube, loja e papo do dia a dia. Arrasta os blocos, clica pra editar a mensagem do Dom e salva: o fluxo real obedece na hora. Testa na conversa do Dom e vê o caminho <strong>acender em dourado</strong>.</p>
 <div class="teia-tools"><button class="btn" id="zoom-in">Zoom +</button><button class="btn" id="zoom-out">Zoom −</button>
 <input id="search" placeholder="🔎 Buscar bloco" aria-label="Buscar bloco">
 <select id="versions" aria-label="Versões"></select><button class="btn" id="restore">Restaurar versão</button>
@@ -598,13 +639,16 @@ if($uri==='/teia'){ head('Teia do fluxo'); ?>
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const box=document.querySelector('#teia-box'),world=document.querySelector('#teia-world'),svg=document.querySelector('#teia-svg');
 let nodes=[],edges=[],scale=.62,panX=10,panY=10,sel=null;
-const EDGES=[['inicio','boasvindas'],['boasvindas','menu'],['menu','agendar'],['agendar','combo'],['combo','barbeiro'],['agendar','barbeiro'],['barbeiro','dia'],['dia','horario'],['horario','lotado'],['lotado','fila'],['horario','confirmar'],['confirmar','confirmado'],['menu','loja'],['loja','pedido'],['menu','clube'],['menu','indicacao'],['menu','avaliacao'],['avaliacao','gerente'],['menu','humano'],['promo','menu'],['confirmado','loja']];
+const EDGES=[['inicio','boasvindas'],['boasvindas','menu'],['menu','agendar'],['agendar','combo'],['combo','barbeiro'],['agendar','barbeiro'],['barbeiro','dia'],['dia','horario'],['horario','lotado'],['lotado','fila'],['horario','confirmar'],['confirmar','confirmado'],['menu','loja'],['loja','pedido'],['menu','clube'],['menu','indicacao'],['menu','avaliacao'],['avaliacao','gerente'],['menu','humano'],['promo','menu'],['confirmado','loja'],
+['inicio','saudacao'],['saudacao','menu'],['saudacao','agendar'],['saudacao','bebidas'],['menu','horarios-livres'],['horarios-livres','catalogo-oferta'],['horarios-livres','agendar'],['catalogo-oferta','agendar'],['menu','bebidas'],['bebidas','bebidas-cardapio'],['bebidas-cardapio','bebida-anotada'],['bebida-anotada','agendar'],['bebida-anotada','menu'],['confirmado','bebidas'],['confirmado','lembrete'],
+['menu','acessibilidade'],['acessibilidade','crianca-neuro'],['acessibilidade','horario-calmo'],['crianca-neuro','horario-calmo'],['crianca-neuro','agendar'],['crianca-neuro','humano'],['horario-calmo','agendar'],['menu','crianca-corte'],['crianca-corte','crianca-neuro'],['crianca-corte','agendar'],['menu','alergia'],['alergia','humano'],
+['menu','lembrete'],['lembrete','lembrete-confirmado'],['lembrete-confirmado','agendar'],['lembrete-confirmado','menu'],['fila','lembrete'],['menu','pagamento'],['pagamento','agendar'],['menu','estacionamento'],['menu','wifi'],['menu','acompanhante'],['acompanhante','bebidas'],['menu','atraso'],['atraso','menu'],['menu','primeira-vez'],['primeira-vez','catalogo-oferta'],['primeira-vez','agendar'],['menu','fila-info'],['fila-info','fila'],['saudacao','primeira-vez'],['bebidas','acompanhante'],['acessibilidade','menu'],['horarios-livres','menu']];
 async function load(){const r=await fetch('/api/teia');const d=await r.json();nodes=d.nodes;render();
  const v=document.querySelector('#versions');v.innerHTML=d.versions.map(x=>`<option value="${+x.id}">${esc(x.label)} · ${esc(String(x.created_at).slice(0,16).replace('T',' '))}</option>`).join('')||'<option value="">sem versões</option>';}
 function apply(){world.style.transform=`translate(${panX}px,${panY}px) scale(${scale})`;drawEdges();drawMini();}
 function render(){world.querySelectorAll('.node').forEach(e=>e.remove());
  const max=Math.max(...nodes.map(n=>+n.passes),1);
- nodes.forEach(n=>{const el=document.createElement('div');el.className='node';el.dataset.slug=n.slug;
+ nodes.forEach(n=>{const el=document.createElement('div');el.className='node';el.dataset.slug=n.slug;el.dataset.type=n.type;
   el.style.left=n.x+'px';el.style.top=n.y+'px';el.style.boxShadow=`0 0 ${Math.round(22*(n.passes/max))}px rgba(212,167,44,${.15+.5*(n.passes/max)})`;
   const clicks=JSON.parse(n.clicks||'{}');const top=Object.entries(clicks).sort((a,b)=>b[1]-a[1])[0];
   el.innerHTML=`<span class="tp">${esc(n.type)}</span><h4>${esc(n.title)}</h4><small>${+n.passes} passagens${top?' · top: '+esc(top[0])+' ('+(+top[1])+')':''}</small>`;
@@ -617,8 +661,9 @@ function drawEdges(){svg.setAttribute('viewBox',`0 0 ${box.clientWidth} ${box.cl
   p.setAttribute('d',`M ${x1*scale+panX} ${y1*scale+panY} C ${x1*scale+panX+70} ${y1*scale+panY}, ${x2*scale+panX-70} ${y2*scale+panY}, ${x2*scale+panX} ${y2*scale+panY}`);
   p.setAttribute('class','edge');p.dataset.from=a;p.dataset.to=b;svg.appendChild(p);});}
 function drawMini(){const c=document.querySelector('#minimap');if(!c)return;const g=c.getContext('2d');g.clearRect(0,0,170,110);
- g.strokeStyle='#8a6d2f';EDGES.forEach(([a,b])=>{const [x1,y1]=center(a),[x2,y2]=center(b);g.beginPath();g.moveTo(x1/10,y1/8);g.lineTo(x2/10,y2/8);g.stroke();});
- nodes.forEach(n=>{g.fillStyle=n.slug===sel?'#f3c94f':'#d4a72c';g.fillRect(n.x/10,n.y/8,7,5);});}
+ const mx=Math.max(...nodes.map(n=>+n.x+200),1700),my=Math.max(...nodes.map(n=>+n.y+110),900),kx=170/mx,ky=110/my;
+ g.strokeStyle='rgba(138,109,47,.6)';EDGES.forEach(([a,b])=>{const [x1,y1]=center(a),[x2,y2]=center(b);g.beginPath();g.moveTo(x1*kx,y1*ky);g.lineTo(x2*kx,y2*ky);g.stroke();});
+ nodes.forEach(n=>{g.fillStyle=n.slug===sel?'#f3c94f':'#d4a72c';g.fillRect(n.x*kx,n.y*ky,6,4);});}
 function startDrag(e,n,el){e.preventDefault();const sx=e.clientX,sy=e.clientY,ox=n.x,oy=n.y;let moved=false;
  const mv=ev=>{moved=true;n.x=ox+(ev.clientX-sx)/scale;n.y=oy+(ev.clientY-sy)/scale;el.style.left=n.x+'px';el.style.top=n.y+'px';drawEdges();drawMini();};
  const up=()=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',up);if(moved)savePos(n);};
