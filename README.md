@@ -147,15 +147,4 @@ Suíte: `php tests/run.php` — 172 testes.
 5. Toca em **ENVIAR RESUMO PELO WHATSAPP**: o WhatsApp abre em nova aba com
    nome, serviço, corte, barbeiro, data, horário, valor e código já escritos.
    (Na demo o número é fictício; em produção, basta trocar em `config.php`.)
-Suíte: `php tests/run.php` — 187 testes.
-
-
-## Voz do Dom (19/12/2026)
-- O Dom fala as respostas em voz alta (Web Speech API, `speechSynthesis`),
-  escolhendo a melhor voz pt-BR do aparelho (natural/neural/online primeiro,
-  ex.: Microsoft Antonio/Francisca, Google português). Ritmo ~0,98 com pausas
-  entre frases, pergunta sobe o tom, preço/hora/código são falados por extenso
-  e emojis/links não são lidos.
-- Botão 🔊/🔇 no topo da conversa liga/desliga; a escolha fica salva no
-  navegador. Desligar, fechar a conversa ou enviar nova mensagem interrompe
-  a fala. Sem voz pt-BR instalada, o Dom continua só no texto.
+Suíte: `php tests/run.php` — 184 testes.

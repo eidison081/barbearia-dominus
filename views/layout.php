@@ -27,7 +27,7 @@ function foot($cfg){ ?></main><footer><p class="foot-giant" aria-hidden="true">D
  <figure id="dom-big" hidden aria-hidden="true"><img id="dom-big-img" width="360" height="405" decoding="async" src="/assets/img/dom-acenar-livre.webp" alt=""></figure>
  <section id="chat" hidden aria-label="Conversa com o Dom">
   <div class="chat-head"><img id="chat-dom" width="192" height="216" decoding="async" src="/assets/img/dom-acenar.webp" alt=""><div><strong>Dom · Dominus</strong><small id="chat-status">online agora</small></div>
-  <button id="chat-voice" type="button" aria-pressed="true" aria-label="Desligar a voz do Dom" title="Voz do Dom ligada — toca pra desligar">🔊</button><button id="chat-close" aria-label="Fechar conversa">✕</button></div>
+  <button id="chat-close" aria-label="Fechar conversa">✕</button></div>
   <div id="chat-msgs" role="log" aria-live="polite"></div>
   <div id="chat-opts"></div>
   <form id="chat-form"><input id="chat-input" autocomplete="off" placeholder="Digita aqui… ex.: quero cortar sábado de manhã" aria-label="Tua mensagem"><button class="btn gold" aria-label="Enviar">➤</button></form>
