@@ -300,6 +300,7 @@ if($uri==='/'||$uri==='/fluxo'){ head('Início'); ?>
  <button class="hero-dom" data-open-flow aria-label="Conversar com o Dom, mascote da Dominus">
   <img src="/assets/img/dom-acenar-livre.webp" width="360" height="405" fetchpriority="high" decoding="async" alt="Dom, mascote da Dominus acenando">
   <span class="dom-bubble">Fala comigo<small>agenda, loja e clube no papo</small></span></button>
+ <p class="access-badge access-badge-hero"><img class="access-sign access-sign-sm" src="/assets/img/laco-neurodivergente.webp" width="640" height="992" alt="Laço de quebra-cabeça colorido, símbolo de atendimento a crianças neurodivergentes"> <span><strong>Atendemos crianças neurodivergentes</strong><small>Equipe treinada · horário calmo</small></span></p>
  <div class="hero-in">
   <p class="kicker"><span></span>Barbearia premium · Seg a Sáb 9h–20h<span></span></p>
   <h1>DOMINUS</h1>
@@ -307,7 +308,6 @@ if($uri==='/'||$uri==='/fluxo'){ head('Início'); ?>
   <div class="cta"><button class="btn gold big" data-open-flow>💈 Agendar com o Dom</button>
   <a class="btn ghost big" href="/loja">Loja Dominus</a>
   <a class="btn ghost big" href="https://wa.me/<?=$e($cfg['whatsapp'])?>?text=Ol%C3%A1!%20Quero%20agendar%20na%20Dominus" target="_blank" rel="noopener">WhatsApp</a></div>
-  <p class="access-badge"><img class="access-sign access-sign-sm" src="/assets/img/laco-neurodivergente.webp" width="640" height="992" alt="Laço de quebra-cabeça colorido, símbolo de atendimento a crianças neurodivergentes"> <span>Atendemos crianças neurodivergentes · equipe treinada · horário calmo</span></p>
  </div>
  <div class="hero-stats"><div><b>15</b><span>cortes no catálogo</span></div><div><b>3</b><span>barbeiros mestres</span></div><div><b>1 min</b><span>pra agendar no papo</span></div><div><b>Clube</b><span>4 cortes / mês</span></div></div>
 </section>

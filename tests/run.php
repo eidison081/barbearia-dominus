@@ -329,8 +329,9 @@ $r=$f->handle($r['state'],'','crianca_neuro');
 ok(str_contains(implode(' ',$r['messages']),'sem medo')
  &&str_contains(implode(' ',$r['messages']),'ritmo')||str_contains(implode(' ',$r['messages']),'confortável'),
  'criança neuro: atendimento no ritmo dela');
-ok(str_contains($idx,'access-badge')&&str_contains($idx,'neurodivergentes')
- &&str_contains($lay2,'foot-access'),'laço 🧩 de acessibilidade no site');
+ok(str_contains($idx,'access-badge access-badge-hero')&&str_contains($idx,'neurodivergentes')
+ &&strpos($idx,'access-badge-hero')<strpos($idx,'<div class="hero-in">')
+ &&str_contains($lay2,'foot-access'),'laço 🧩 de acessibilidade no topo do hero e no rodapé');
 $signPath=__DIR__.'/../public/assets/img/laco-neurodivergente.webp';
 $sign=@file_get_contents($signPath); $signInfo=@getimagesize($signPath);
 ok($sign!==false&&str_starts_with($sign,'RIFF')&&str_contains(substr($sign,0,16),'WEBP')
@@ -341,9 +342,10 @@ ok($sign!==false&&str_starts_with($sign,'RIFF')&&str_contains(substr($sign,0,16)
  &&!str_contains($idx,'sinal-neurodivergente.svg')&&!str_contains($lay2,'sinal-neurodivergente.svg'),
  'laço quebra-cabeça neurodivergente WebP no hero, seção e rodapé, sem o sinal infinito');
 $css=file_get_contents(__DIR__.'/../public/assets/css/site.css');
-ok(str_contains($css,'.access-sign-sm{width:46px}')&&str_contains($css,'min(270px,70vw)')
- &&str_contains($css,'.access-sign-foot{width:52px}')&&str_contains($css,'.access-sign-sm{width:40px}')
- &&str_contains($css,'min(235px,66vw)'),'laço maior no hero, seção e rodapé (desktop e mobile)');
+ok(str_contains($css,'.access-badge-hero{position:absolute;z-index:5;top:1rem;right:1.25rem')
+ &&str_contains($css,'.access-sign-sm{width:64px}')&&str_contains($css,'min(270px,70vw)')
+ &&str_contains($css,'.access-sign-foot{width:52px}')&&str_contains($css,'.access-sign-sm{width:42px}')
+ &&str_contains($css,'min(235px,66vw)'),'laço em destaque abaixo de Falar com o Dom, maior no desktop e mobile');
 $dbSrc=file_get_contents(__DIR__.'/../src/Models/Db.php');
 ok(str_contains($dbSrc,'atendemos crianças neurodivergentes')
  &&str_contains($dbSrc,"'seed_version','5'"),
