@@ -185,7 +185,10 @@ footer{border-top:3px solid var(--gold);padding:2rem 1.2rem 6.5rem;text-align:ce
 .chat-head{display:flex;gap:.7rem;align-items:center;background:#171006;color:#e9edef;padding:.6rem .9rem;border-bottom:2px solid var(--gold)}
 .chat-head img{width:46px;height:46px;border-radius:50%;object-fit:contain;object-position:center bottom;border:2px solid var(--gold2);background:radial-gradient(circle at 50% 30%,#3a2a10,#14100a 75%)}
 .chat-head small{color:#25d366;display:block}
-.chat-head button{margin-left:auto;background:none;border:0;color:#fff;font-size:1.2rem;cursor:pointer;min-width:44px;min-height:44px}
+.chat-head button{background:none;border:0;color:#fff;font-size:1.2rem;cursor:pointer;min-width:44px;min-height:44px;border-radius:50%}
+.chat-head #chat-voice{margin-left:auto;font-size:1.05rem}
+.chat-head #chat-voice[aria-pressed="false"]{opacity:.55;filter:grayscale(1)}
+.chat-head #chat-voice:hover{background:rgba(212,175,55,.18)}
 #chat-msgs{flex:1;overflow:auto;padding:1rem;display:flex;flex-direction:column;gap:.55rem;background:#0b141a url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='60' height='60'%3E%3Ccircle cx='8' cy='8' r='1.4' fill='%23182229'/%3E%3C/svg%3E")}
 .msg{max-width:85%;padding:.6rem .8rem;border-radius:12px;color:#e9edef;background:#1f2c34;align-self:flex-start;white-space:pre-wrap}
 .msg.me{background:var(--gold-grad);color:var(--ink);align-self:end;font-weight:600} /* verde só no indicador online */

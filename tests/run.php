@@ -470,5 +470,14 @@ $p->prepare("DELETE FROM flow_nodes WHERE slug='promo-relampago' AND custom=1")-
 $r=$f->handle(['name'=>'Ana','step'=>'menu'],'tem promo relampago dominus?','');
 ok(!str_contains(implode(' ',$r['messages']),'Promo relâmpago ativa'),'Teia: bloco excluído não executa mais');
 
+// Voz do Dom: speechSynthesis pt-BR, melhor voz, toggle salvo, fala só mensagens do Dom
+$layout=file_get_contents(__DIR__.'/../views/layout.php');
+ok(str_contains($chat,'speechSynthesis')&&str_contains($chat,"u.lang='pt-BR'")&&str_contains($chat,'onvoiceschanged'),
+ 'voz do Dom: speechSynthesis pt-BR com vozes carregadas async');
+ok(str_contains($chat,'natural|neural|online')&&str_contains($chat,'antonio')&&str_contains($chat,'DomVoice.speak(d.messages'),
+ 'voz do Dom: escolhe melhor voz natural e fala as respostas');
+ok(str_contains($layout,'id="chat-voice"')&&str_contains($chat,'dominus-dom-voz')&&str_contains($chat,'DomVoice.stop()'),
+ 'voz do Dom: botão liga/desliga salvo e para ao fechar/enviar');
+
 
 echo "\n$pass passaram, $fail falharam\n";exit($fail?1:0);
