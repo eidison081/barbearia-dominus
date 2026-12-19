@@ -21,8 +21,9 @@ O banco SQLite é criado e populado automaticamente na primeira abertura.
 ## Rotas
 - `/` página · `/fluxo` abre direto no Dom · `/loja` loja com carrinho
 - `/cortes` catálogo de 15 cortes com foto, filtro/busca/ordenação e detalhe por corte
-- Painel do dono, Teia do fluxo e Modo TV ficam no rodapé em “Área de
-  demonstração (professor)” — fora do menu do cliente, sem senha
+- **Teia de fluxo** e **Painel** ficam visíveis no menu principal (destaque
+  dourado, mobile e desktop), sem senha — pro professor achar de primeira.
+  O rodapé repete os links em “Área de demonstração (professor)” com o Modo TV
 - `/painel` · `/teia` (editor visual; `/teia?demo=1` acende o caminho) · `/tv`
 
 ## Roteiro de demonstração pro professor (3 minutos)
@@ -33,9 +34,9 @@ O banco SQLite é criado e populado automaticamente na primeira abertura.
 3. (45s) Clica no Dom, digita **"quero cortar sábado de manhã"** — ele entende,
    mostra horários livres reais, confirma e gera código. Dom comemora animado.
 4. (30s) No menu do Dom: Loja (compra baixa estoque), Clube (créditos) e Indicação.
-5. (45s) Teia do fluxo: arrasta um bloco, edita a mensagem de Boas-vindas,
+5. (45s) No menu principal, **Teia de fluxo**: arrasta um bloco, edita a mensagem de Boas-vindas,
    salva, testa com o Dom e vê o caminho acender em dourado. Mostra estatísticas.
-6. (15s) Painel: cortes mais pedidos, agenda, faturamento por barbeiro, estoque com alerta, etiquetas,
+6. (15s) No menu principal, **Painel**: cortes mais pedidos, agenda, faturamento por barbeiro, estoque com alerta, etiquetas,
    aniversariantes e alertas.
 
 ## Deploy InfinityFree
@@ -73,7 +74,7 @@ retorna 403 para `.js` externo.
 ### Rotas públicas da demo (sem senha, de propósito)
 Página, catálogo, loja, fila, avaliações, simulador e fluxo do Dom são
 públicos para o professor avaliar. Painel, Teia e Modo TV também ficam
-abertos nesta demonstração (link no rodapé), com dados simulados e
+abertos nesta demonstração (Teia e Painel no menu principal), com dados simulados e
 telefones mascarados — não usar assim em produção.
 
 ## Teia grande (19/12/2026)

@@ -135,7 +135,7 @@ ok(in_array('13:00',array_diff(['09:00','13:00'],$f->freeTimes(2,date('Y-m-d',st
 ok($p->query("SELECT name FROM barbers WHERE id=1")->fetchColumn()==='Rafael “Navalha”','F1 Rafael sem barras');
 $lay2=file_get_contents(dirname(__DIR__).'/views/layout.php');
 $nav=substr($lay2,strpos($lay2,'<nav'),strpos($lay2,'</nav>')-strpos($lay2,'<nav'));
-ok(!str_contains($nav,'/painel')&&!str_contains($nav,'/teia')&&!str_contains($nav,'/tv'),'F1 menu cliente sem Painel/Teia/TV');
+ok(str_contains($nav,'href="/teia">Teia de fluxo')&&str_contains($nav,'href="/painel">Painel')&&!str_contains($nav,'/tv'),'menu principal com Teia de fluxo e Painel visíveis pro professor (19/12)');
 ok(str_contains($lay2,'demo-links')&&str_contains($lay2,'/painel'),'F1 acesso demo no rodapé (professor)');
 ok(str_contains($lay2,'menu-toggle')&&str_contains($css,'.top nav.open'),'F1 menu hambúrguer mobile');
 ok(!str_contains($idx,'Chamar próximo (dono)')&&str_contains($idx,'Chamar próximo da fila'),'F1 chamar próximo só no painel');

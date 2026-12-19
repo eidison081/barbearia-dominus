@@ -12,7 +12,7 @@ window.fetch=function(u,o){o=o||{};if(String(u).indexOf('/api/')===0){o.headers=
 <header class="top"><a class="logo" href="/"><span class="pole" aria-hidden="true"></span>DOMINUS<small>BARBEARIA</small></a>
 <button id="menu-toggle" aria-label="Abrir menu" aria-expanded="false" aria-controls="menu-principal">☰</button>
 <nav id="menu-principal" aria-label="Principal">
-<a href="/#servicos">Serviços</a><a href="/cortes">Cortes</a><a href="/loja">Loja</a><a href="/#clube">Clube</a><a href="/#fila">Fila ao vivo</a><a href="/avaliacoes">Avaliações</a><a href="/simulador">Simulador</a>
+<a href="/#servicos">Serviços</a><a href="/cortes">Cortes</a><a href="/loja">Loja</a><a href="/#clube">Clube</a><a href="/#fila">Fila ao vivo</a><a href="/avaliacoes">Avaliações</a><a href="/simulador">Simulador</a><a class="nav-demo" href="/teia">Teia de fluxo</a><a class="nav-demo" href="/painel">Painel</a>
 <button class="btn gold" data-open-flow>Falar com o Dom</button></nav></header>
 <script>(function(){var b=document.querySelector('#menu-toggle'),n=document.querySelector('#menu-principal');
 b.addEventListener('click',function(){var open=n.classList.toggle('open');b.setAttribute('aria-expanded',open?'true':'false');
