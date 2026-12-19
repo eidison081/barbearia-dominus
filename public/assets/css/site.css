@@ -46,7 +46,8 @@ a{color:var(--gold2)}img{max-width:100%;display:block}
 .hero h1{font-size:clamp(4.2rem,15.2vw,14rem);font-weight:700;letter-spacing:.02em;line-height:.88;
  background:linear-gradient(180deg,#fff6df 18%,var(--gold2) 58%,#9a6d14 100%);-webkit-background-clip:text;background-clip:text;color:transparent;
  filter:drop-shadow(0 10px 28px rgba(0,0,0,.75))}
-.hero-sub{font-size:clamp(1.05rem,2.4vw,1.4rem);margin:.4rem auto 0;color:var(--cream);text-shadow:0 2px 14px #000}
+.hero-hours{margin-top:.55rem}
+.hero-sub{font-family:Oswald,sans-serif;font-weight:600;letter-spacing:.1em;text-transform:uppercase;font-size:clamp(1rem,2.2vw,1.35rem);line-height:1.35;margin:.7rem auto 0;color:var(--cream);text-shadow:0 2px 14px #000}
 .hero-sub strong{color:var(--gold2)}
 .cta{display:flex;gap:.8rem;flex-wrap:wrap;justify-content:center;margin:1.5rem 0 2rem}
 .hero-stats{position:relative;z-index:3;display:grid;grid-template-columns:repeat(4,1fr);border-top:1px solid rgba(212,167,44,.5);
@@ -229,7 +230,9 @@ footer{border-top:3px solid var(--gold);padding:2rem 1.2rem 6.5rem;text-align:ce
  .dom-bubble{right:4%;bottom:97%;font-size:.78rem;padding:.42rem .65rem;border-width:2px;border-radius:15px}
  .dom-bubble small{font-size:.62rem}
  .dom-bubble:after{right:22px;bottom:-9px;width:15px;height:15px;border-right-width:2px;border-bottom-width:2px}
- .kicker{font-size:.66rem;letter-spacing:.2em;gap:.6rem}
+ .kicker{font-size:.64rem;letter-spacing:.16em;gap:.55rem;white-space:nowrap}
+ .kicker span{width:26px;flex:none}
+ .hero-sub{font-size:1rem;letter-spacing:.08em;padding:0 .4rem}
  .logo small{display:none}
  .top .btn{white-space:nowrap;padding:.55rem .8rem;font-size:.85rem}
  .cta .btn{flex:1 1 42%}

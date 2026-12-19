@@ -385,8 +385,8 @@ if($uri==='/'||$uri==='/fluxo'){ head('Início'); ?>
   <span class="dom-bubble">Fala comigo<small>agenda, loja e clube no papo</small></span></button>
  <p class="access-badge access-badge-hero"><img class="access-sign access-sign-sm" src="/assets/img/laco-neurodivergente.webp" width="640" height="992" alt="Laço de quebra-cabeça colorido, símbolo de atendimento a crianças neurodivergentes"> <span><strong>Atendemos crianças neurodivergentes</strong><small>Equipe treinada · atendimento exclusivo</small></span></p>
  <div class="hero-in">
-  <p class="kicker"><span></span>Barbearia premium · Seg a Sáb 9h–20h<span></span></p>
   <h1>DOMINUS</h1>
+  <p class="kicker hero-hours"><span></span>Barbearia premium · Seg a Sáb 9h–20h<span></span></p>
   <p class="hero-sub">Teu estilo, <strong>comandado por ti</strong> — e atendido pelo Dom.</p>
   <div class="cta"><button class="btn gold big" data-open-flow>💈 Agendar com o Dom</button>
   <a class="btn ghost big" href="/loja">Loja Dominus</a>
