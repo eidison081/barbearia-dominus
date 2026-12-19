@@ -24,7 +24,10 @@ $method=$_SERVER['REQUEST_METHOD']??'GET';
 $json=function($d,$code=200){http_response_code($code);header('Content-Type: application/json; charset=utf-8');echo json_encode($d,JSON_UNESCAPED_UNICODE);};
 $raw=file_get_contents('php://input');
 if(strlen($raw)>4000000){ $json(['ok'=>false,'error'=>'Pedido grande demais.'],413); exit; }
-$body=json_decode($raw,true)?:[];
+$body=json_decode($raw,true);
+if($body===null&&trim($raw)!==''&&trim($raw)!=='null'&&str_starts_with($uri,'/api/')){
+ $json(['ok'=>false,'error'=>'JSON inválido.'],400); exit; }
+$body=is_array($body)?$body:[];
 $money=fn($v)=>'R$ '.number_format((float)$v,2,',','.');
 $e=fn($v)=>htmlspecialchars((string)$v,ENT_QUOTES,'UTF-8');
 $csrfOk=hash_equals($_SESSION['csrf'],$_SERVER['HTTP_X_CSRF_TOKEN']??'');
@@ -36,21 +39,54 @@ if(str_starts_with($uri,'/api/')&&$method==='POST'&&(!$csrfOk||!$sameOrigin)){
  $json(['ok'=>false,'error'=>'Sessão expirada. Recarrega a página e tenta de novo.'],403); exit; }
 if(str_starts_with($uri,'/api/')&&$method==='POST'){
  $bucket=$uri.'|'.($_SERVER['REMOTE_ADDR']??'local');
- $limit=in_array($uri,['/api/checkout','/api/avaliar','/api/fila'],true)?30:180;
+ $limit=in_array($uri,['/api/teia/restore','/api/teia/delete'],true)?10
+  :(str_starts_with($uri,'/api/painel/')||str_starts_with($uri,'/api/teia/')
+    ||in_array($uri,['/api/fila/avancar','/api/lembretes/disparar'],true)?60
+  :(in_array($uri,['/api/checkout','/api/avaliar','/api/fila'],true)?30:180));
  if(!Extras::rateLimit($p,$bucket,$limit,60)){ $json(['ok'=>false,'error'=>'Muitas tentativas seguidas. Respira 1 minutinho e tenta de novo.'],429); exit; } }
+/* demo_open_access=false fecha Painel/Teia/TV e APIs administrativas.
+   Com true (avaliação do professor) tudo segue aberto, sem senha, com
+   dados fictícios — limitação documentada no README, não é produção. */
+$adminApi=str_starts_with($uri,'/api/teia')||str_starts_with($uri,'/api/painel/')
+ ||in_array($uri,['/api/fila/avancar','/api/lembretes/disparar'],true);
+if(empty($cfg['demo_open_access'])&&$adminApi){
+ $json(['ok'=>false,'error'=>'Demonstração pública desativada: área administrativa fechada.'],403); exit; }
+if(empty($cfg['demo_open_access'])&&in_array($uri,['/painel','/teia','/tv'],true)){
+ http_response_code(403); head('Demonstração desativada');
+ echo '<section class="blk"><h2>Área de demonstração desativada</h2><p>O Painel, a Teia e o Modo TV só ficam abertos com <code>demo_open_access</code> ativo em <code>config.php</code>.</p></section>';
+ foot($cfg); exit; }
 $timesAll=['09:00','10:00','11:00','13:00','14:00','15:00','16:00','17:00','18:00','19:00'];
 $validDate=function($date){ if(!is_string($date))return false;
  $d=DateTime::createFromFormat('Y-m-d',$date);
  return $d&&$d->format('Y-m-d')===$date&&$date>=date('Y-m-d')&&$date<=date('Y-m-d',strtotime('+'.Flow::MAX_BOOKING_DAYS.' days')); };
 
 if($uri==='/api/flow'){ if($method!=='POST'){$json(['ok'=>false],405);exit;}
- $state=is_array($body['state']??null)?$body['state']:[];
+ /* estado do navegador é entrada não confiável: só chaves conhecidas,
+    valores escalares e tamanhos limitados entram no fluxo */
+ $state=[];
+ if(is_array($body['state']??null)){
+  $allowedState=['step','name','phone','verified_phone','verified_token','service_id','service_name',
+   'cut_id','cut_name','cut_slug','barber_id','barber_name','date','time','when','pref','price','total',
+   'code','credits','use_credit','referral_code','pending_after_verify','pending_code','code_attempts',
+   'reschedule_id','reschedule_code','quiz_len','quiz_maint','quiz_style','stars','drink_name',
+   'reminder_minutes','reminder_label','reminder_phone','access_context','child_name','sensory_notes',
+   'intro','intro_done'];
+  foreach($allowedState as $k){ $v=$body['state'][$k]??null;
+   if(is_string($v)) $state[$k]=mb_substr($v,0,300);
+   elseif(is_int($v)||is_float($v)||is_bool($v)) $state[$k]=$v; } }
  $flow=new Flow();
- $result=$flow->handle($state,mb_substr(trim((string)($body['input']??'')),0,500),
-  mb_substr((string)($body['choice']??''),0,80));
+ try{
+  $result=$flow->handle($state,mb_substr(trim((string)($body['input']??'')),0,500),
+   mb_substr((string)($body['choice']??''),0,80));
+ }catch(Throwable $ex){
+  error_log('Dominus /api/flow: '.$ex->getMessage());
+  $json(['messages'=>['Pedimos desculpas: ocorreu uma instabilidade momentânea. Selecione uma opção para continuarmos.'],
+   'options'=>[['label'=>'Voltar ao menu','value'=>'menu']],'state'=>['step'=>'menu'],
+   'pose'=>'pensar','visited'=>[],'actions'=>[]],500); exit; }
  if($flow->isVerified($result['state'])) $_SESSION['verified_phone']=$result['state']['verified_phone'];
  $json($result); exit; }
-if($uri==='/api/teia'){ $json(['nodes'=>$p->query('SELECT slug,type,title,message,options,x,y,passes,clicks,COALESCE(keywords,"") keywords,COALESCE(custom,0) custom FROM flow_nodes')->fetchAll(),
+if($uri==='/api/teia'){ if($method!=='GET'){$json(['ok'=>false],405);exit;} $nodes=$p->query('SELECT slug,type,title,message,options,x,y,passes,clicks,COALESCE(keywords,"") keywords,COALESCE(custom,0) custom FROM flow_nodes')->fetchAll();
+ $json(['nodes'=>$nodes,'validation'=>Extras::validateTeia($nodes),
  'versions'=>$p->query('SELECT id,label,created_at FROM flow_versions ORDER BY id DESC LIMIT 20')->fetchAll()]); exit; }
 if($uri==='/api/teia/save'||$uri==='/api/teia/create'||$uri==='/api/teia/delete'){
  if($method!=='POST'){$json(['ok'=>false],405);exit;}
@@ -59,8 +95,19 @@ if($uri==='/api/teia/save'||$uri==='/api/teia/create'||$uri==='/api/teia/delete'
   $q=$p->prepare('SELECT custom FROM flow_nodes WHERE slug=?');$q->execute([$slug]);$row=$q->fetch();
   if(!$row||!(int)$row['custom']){$json(['ok'=>false,'error'=>'Somente blocos criados por você podem ser excluídos; os blocos da casa são permanentes.'],422);exit;}
   $nodes=$p->query('SELECT * FROM flow_nodes')->fetchAll();
-  $p->prepare('INSERT INTO flow_versions(label,snapshot,created_at) VALUES(?,?,?)')->execute(['Antes de excluir '.$slug,json_encode($nodes,JSON_UNESCAPED_UNICODE),date('c')]);
-  $p->prepare('DELETE FROM flow_nodes WHERE slug=? AND custom=1')->execute([$slug]);
+  $p->exec('BEGIN IMMEDIATE');
+  try{
+   $p->prepare('INSERT INTO flow_versions(label,snapshot,created_at) VALUES(?,?,?)')->execute(['Antes de excluir '.$slug,json_encode($nodes,JSON_UNESCAPED_UNICODE),date('c')]);
+   /* nenhuma opção pode apontar para bloco excluído: volta ao menu */
+   foreach($nodes as $n){ if($n['slug']===$slug) continue;
+    $opts=json_decode((string)$n['options'],true)?:[]; $changed=false;
+    foreach($opts as &$o) if(($o[1]??'')==='node:'.$slug){ $o[1]='menu'; $changed=true; }
+    unset($o);
+    if($changed) $p->prepare('UPDATE flow_nodes SET options=? WHERE slug=?')
+     ->execute([json_encode($opts,JSON_UNESCAPED_UNICODE),$n['slug']]); }
+   $p->prepare('DELETE FROM flow_nodes WHERE slug=? AND custom=1')->execute([$slug]);
+   $p->exec('COMMIT');
+  }catch(Throwable $ex){ $p->exec('ROLLBACK'); $json(['ok'=>false,'error'=>'Não foi possível excluir agora.'],500); exit; }
   $json(['ok'=>true]);exit; }
  $msg=trim((string)($body['message']??'')); $title=mb_substr(trim((string)($body['title']??'')),0,80);
  $keywords=mb_substr(trim((string)($body['keywords']??'')),0,300);
@@ -70,11 +117,26 @@ if($uri==='/api/teia/save'||$uri==='/api/teia/create'||$uri==='/api/teia/delete'
    $parts=array_map('trim',explode('|',$line,2));
    if(count($parts)!==2||$parts[0]===''||mb_strlen($parts[0])>80||!preg_match('/^[a-z0-9_:\/-]{1,80}$/i',$parts[1])){
     $json(['ok'=>false,'error'=>'Opção inválida. Usa uma por linha: Rótulo | destino'],422);exit; }
+   if($parts[1]==='node:'.$slug){
+    $json(['ok'=>false,'error'=>'Opção não pode apontar para o próprio bloco (ciclo sem saída).'],422);exit; }
    if(str_starts_with($parts[1],'node:')){ $tq=$p->prepare('SELECT COUNT(*) FROM flow_nodes WHERE slug=?');$tq->execute([substr($parts[1],5)]);
-    if(!(int)$tq->fetchColumn()&&substr($parts[1],5)!==$slug){$json(['ok'=>false,'error'=>'Destino de bloco não existe: '.$parts[1]],422);exit;} }
+    if(!(int)$tq->fetchColumn()){$json(['ok'=>false,'error'=>'Destino de bloco não existe: '.$parts[1]],422);exit;} }
+   elseif(!Extras::teiaKnownAction($parts[1])){
+    $json(['ok'=>false,'error'=>'Destino que o Dom não sabe executar: '.$parts[1]],422);exit; }
    $options[]=[$parts[0],$parts[1]]; }
   if(count($options)>12){$json(['ok'=>false,'error'=>'Máximo 12 opções por bloco.'],422);exit;} }
  if($msg===''||mb_strlen($msg)>1000){$json(['ok'=>false,'error'=>'Mensagem inválida (não salva vazio).'],422);exit;}
+ /* gatilho duplicado entre blocos criados torna a conversa ambígua */
+ if($keywords!==''){
+  $mine=array_map(fn($k)=>Flow::normalizeText($k),array_filter(array_map('trim',explode(',',$keywords))));
+  foreach($mine as $k) if(mb_strlen($k)<4){
+   $json(['ok'=>false,'error'=>'Palavra-gatilho curta demais (mín. 4 letras): '.$k],422);exit; }
+  $others=$p->prepare("SELECT slug,keywords FROM flow_nodes WHERE custom=1 AND slug<>? AND COALESCE(keywords,'')<>''");
+  $others->execute([$slug]);
+  foreach($others->fetchAll() as $o)
+   foreach(array_filter(array_map('trim',explode(',',(string)$o['keywords']))) as $kw)
+    if(in_array(Flow::normalizeText($kw),$mine,true)){
+     $json(['ok'=>false,'error'=>'Gatilho "'.$kw.'" já usado pelo bloco '.$o['slug'].'.'],422);exit; } }
  $nodes=$p->query('SELECT * FROM flow_nodes')->fetchAll();
  if($uri==='/api/teia/create'){
   if(!preg_match('/^[a-z0-9-]{3,50}$/',$slug)||$title===''||$keywords===''){
@@ -97,13 +159,22 @@ if($uri==='/api/teia/pos'){ $slug=(string)($body['slug']??'');
  $p->prepare('UPDATE flow_nodes SET x=?,y=? WHERE slug=?')
   ->execute([max(-200,min(3000,(float)$body['x'])),max(-200,min(2600,(float)$body['y'])),$slug]);
  $json(['ok'=>true]); exit; }
-if($uri==='/api/teia/restore'){ $s=$p->prepare('SELECT snapshot FROM flow_versions WHERE id=?');$s->execute([(int)($body['id']??0)]);
- $snap=json_decode((string)$s->fetchColumn(),true);
- if($method!=='POST'||!is_array($snap)||!$snap){$json(['ok'=>false,'error'=>'Versão não encontrada.'],422);exit;}
- foreach($snap as $n) if(!empty($n['slug'])&&isset($n['message'])&&$n['message']!=='')
-  $p->prepare('UPDATE flow_nodes SET message=?,options=?,x=?,y=? WHERE slug=?')
-   ->execute([$n['message'],$n['options']??'[]',$n['x']??0,$n['y']??0,$n['slug']]);
- $json(['ok'=>true]); exit; }
+if($uri==='/api/teia/restore'){
+ if($method!=='POST'){$json(['ok'=>false],405);exit;}
+ $versionId=$body['id']??null;
+ if(!is_numeric($versionId)||(int)$versionId!=$versionId||(int)$versionId<=0){
+  $json(['ok'=>false,'error'=>'Versão inválida.'],422);exit; }
+ $s=$p->prepare('SELECT snapshot FROM flow_versions WHERE id=?');$s->execute([(int)$versionId]);
+ $rawSnap=$s->fetchColumn();
+ if($rawSnap===false){$json(['ok'=>false,'error'=>'Versão não encontrada.'],404);exit;}
+ try{
+  $result=Extras::restoreTeiaSnapshot($p,json_decode((string)$rawSnap,true),
+   'Antes de restaurar versão '.(int)$versionId);
+ }catch(InvalidArgumentException $ex){
+  $json(['ok'=>false,'error'=>'Snapshot inválido, nada foi alterado: '.$ex->getMessage()],422);exit;
+ }catch(Throwable $ex){ error_log('Dominus restore: '.$ex->getMessage());
+  $json(['ok'=>false,'error'=>'Não foi possível restaurar agora; a Teia ficou como estava.'],500);exit; }
+ $json(['ok'=>true]+$result); exit; }
 if($uri==='/api/checkout'){ if($method!=='POST'){$json(['ok'=>false],405);exit;}
  $items=is_array($body['items']??null)?$body['items']:[];
  if(!$items||count($items)>20){$json(['ok'=>false,'error'=>'Carrinho vazio ou grande demais.'],422);exit;}
@@ -139,7 +210,7 @@ if(str_starts_with($uri,'/api/painel/')&&in_array($uri,['/api/painel/produto','/
  if($method!=='POST'){$json(['ok'=>false],405);exit;}
  if($uri==='/api/painel/produto'){ $id=(int)($body['id']??0); $cents=Extras::parseMoneyCents($body['price']??'');
   $stock=$body['stock']??null;
-  if($id<=0||$cents===null||!is_numeric($stock)||(int)$stock!=$stock||(int)$stock<0||(int)$stock>9999){
+  if($id<=0||$cents===null||$cents<=0||!is_numeric($stock)||(int)$stock!=$stock||(int)$stock<0||(int)$stock>9999){
    $json(['ok'=>false,'error'=>'Produto: preço ou estoque inválido.'],422);exit; }
   $u=$p->prepare('UPDATE products SET price=?,stock=? WHERE id=?');$u->execute([$cents/100,(int)$stock,$id]);
   if(!$u->rowCount()){$json(['ok'=>false,'error'=>'Produto não encontrado.'],404);exit;}
@@ -170,7 +241,7 @@ if(str_starts_with($uri,'/api/painel/')&&in_array($uri,['/api/painel/produto','/
  $u=$p->prepare('UPDATE alerts SET resolved=1 WHERE id=? AND resolved=0');$u->execute([$id]);
  $json(['ok'=>true,'resolved'=>$u->rowCount()>0]);exit; }
 
-if($uri==='/api/avisos'){ $phone=preg_replace('/\D/','',(string)($_GET['phone']??''));
+if($uri==='/api/avisos'){ if($method!=='GET'){$json(['ok'=>false],405);exit;} $phone=preg_replace('/\D/','',(string)($_GET['phone']??''));
  if(strlen($phone)<10){$json(['ok'=>false,'error'=>'Telefone inválido'],422);exit;}
  if(($_SESSION['verified_phone']??'')!==$phone){
   $json(['ok'=>false,'error'=>'Verificação de telefone necessária.'],403);exit;}
@@ -179,6 +250,7 @@ if($uri==='/api/avisos'){ $phone=preg_replace('/\D/','',(string)($_GET['phone']?
 if($uri==='/api/lembretes/disparar'){ if($method!=='POST'){$json(['ok'=>false],405);exit;}
  $json(['ok'=>true,'enviados'=>Extras::dispatchReminders($p)]); exit; }
 if($uri==='/api/fila'){
+ if(!in_array($method,['GET','POST'],true)){$json(['ok'=>false],405);exit;}
  if($method==='POST'){
   $name=mb_substr(trim((string)($body['name']??'')),0,60);
   $phone=preg_replace('/\D/','',(string)($body['phone']??''));
@@ -258,6 +330,7 @@ if($uri==='/api/avaliar'){ if($method!=='POST'){$json(['ok'=>false],405);exit;}
  if($stars<=2)$p->prepare('INSERT INTO alerts(type,message,created_at) VALUES(?,?,?)')
   ->execute(['avaliacao_baixa',$name.' avaliou com '.$stars.' estrela(s)',date('c')]);
  $json(['ok'=>true,'photo'=>$photo]); exit; }
+if(str_starts_with($uri,'/api/')){$json(['ok'=>false,'error'=>'Rota de API não encontrada.'],404);exit;}
 if(str_starts_with($uri,'/uploads/')){ $fn=basename($uri);
  if(!preg_match('/^aval-[A-Za-z0-9-]+\.(jpg|png|webp)$/',$fn)){http_response_code(404);exit;}
  $f=dirname(__DIR__).'/storage/uploads/'.$fn;
@@ -374,25 +447,22 @@ setInterval(async()=>{const d=await(await fetch('/api/fila')).json();
 <?php foot($cfg); exit; }
 
 $services=$p->query('SELECT * FROM services')->fetchAll();$barbers=$p->query('SELECT * FROM barbers')->fetchAll();$products=$p->query('SELECT * FROM products')->fetchAll();
-if($uri==='/'||$uri==='/fluxo'){ head('Início'); ?>
+if($uri==='/fluxo-whatsapp'||$uri==='/fluxo'){ fluxo_page($cfg); exit; }
+if($uri==='/'){ head('Início'); ?>
 <section class="hero">
  <div class="hero-photo" aria-hidden="true"></div>
  <div class="hero-shade" aria-hidden="true"></div>
- <div class="seal" aria-hidden="true"><svg viewBox="0 0 200 200"><defs><path id="circ" d="M100,100 m-78,0 a78,78 0 1,1 156,0 a78,78 0 1,1 -156,0"/></defs>
- <text><textPath href="#circ">DOMINUS • BARBEARIA PREMIUM • DESDE O PRIMEIRO CORTE • </textPath></text></svg><span>♛</span></div>
  <button class="hero-dom" data-open-flow aria-label="Conversar com o Dom, mascote da Dominus">
   <img src="/assets/img/dom-acenar-livre.webp" width="360" height="405" fetchpriority="high" decoding="async" alt="Dom, mascote da Dominus acenando">
-  <span class="dom-bubble">Estou à disposição<small>agendamento, loja e Clube Dominus</small></span></button>
- <p class="access-badge access-badge-hero"><img class="access-sign access-sign-sm" src="/assets/img/laco-neurodivergente.webp" width="640" height="992" alt="Laço de quebra-cabeça colorido, símbolo de atendimento a crianças neurodivergentes"> <span><strong>Atendemos crianças neurodivergentes</strong><small>Equipe treinada · atendimento exclusivo</small></span></p>
+  <span class="dom-bubble">Estou à disposição</span></button>
  <div class="hero-in">
   <h1>DOMINUS</h1>
-  <p class="kicker hero-hours"><span></span>Barbearia premium · Seg a Sáb 9h–20h<span></span></p>
-  <p class="hero-sub">Seu estilo, <strong>conduzido com excelência</strong> — e atendido pelo Dom.</p>
+  <p class="hero-sub">Seu estilo, <strong>conduzido com excelência</strong>.</p>
+  <p class="access-badge access-badge-hero"><img class="access-sign access-sign-sm" src="/assets/img/laco-neurodivergente.webp" width="640" height="992" alt="Laço de quebra-cabeça colorido, símbolo de atendimento a crianças neurodivergentes"> <span><strong>Atendemos crianças neurodivergentes</strong><small>atendimento exclusivo</small></span></p>
   <div class="cta"><button class="btn gold big" data-open-flow>💈 Agendar com o Dom</button>
-  <a class="btn ghost big" href="/loja">Loja Dominus</a>
-  <a class="btn ghost big" href="https://wa.me/<?=$e($cfg['whatsapp'])?>?text=Ol%C3%A1!%20Quero%20agendar%20na%20Dominus" target="_blank" rel="noopener">WhatsApp</a></div>
+  <a class="btn ghost big" href="/loja">Loja Dominus</a></div>
  </div>
- <div class="hero-stats"><div><b>15</b><span>cortes no catálogo</span></div><div><b>3</b><span>barbeiros mestres</span></div><div><b>1 min</b><span>para agendar com o Dom</span></div><div><b>Clube</b><span>4 cortes / mês</span></div></div>
+ <div class="hero-stats"><div><b>15</b><span>cortes</span></div><div><b>3</b><span>barbeiros</span></div><div><b>1 min</b><span>para agendar</span></div><div><b>Clube</b><span>4 cortes/mês</span></div></div>
 </section>
 <div class="marquee" aria-hidden="true"><div class="marquee-track"><?php for($i=0;$i<2;$i++):?><span>CORTE ✂ BARBA RITUAL ♛ NAVALHA ✂ PIGMENTAÇÃO ♛ CLUBE DOMINUS ✂ LOJA PRÓPRIA ♛ </span><?php endfor;?></div></div>
 
@@ -415,7 +485,7 @@ if($uri==='/'||$uri==='/fluxo'){ head('Início'); ?>
 
 <section class="band barbers-band"><span class="ghost-num light" aria-hidden="true">02</span>
  <div class="wrap mosaic">
-  <figure class="mosaic-main"><img src="/assets/img/barbeiro.webp?v=marca-d" width="1200" height="675" loading="lazy" decoding="async" alt="Barbeiro da Dominus trabalhando, com o D dourado de coroa no avental e na capa do cliente"><figcaption>Precisão na cadeira. Excelência em cada detalhe.</figcaption></figure>
+  <figure class="mosaic-main"><img src="/assets/img/barbearia.webp" width="1600" height="900" loading="lazy" decoding="async" alt="Interior da Barbearia Dominus em preto e dourado, com cadeiras e espelhos iluminados"><figcaption>Precisão na cadeira. Excelência em cada detalhe.</figcaption></figure>
   <div class="mosaic-side"><p class="eyebrow">Quem comanda a navalha</p><h2 class="display">Barbeiros <em>mestres</em></h2>
   <?php foreach($barbers as $n=>$b):?><article class="barber-card tilt-<?=$n%2?'r':'l'?>"><span class="bc-num">0<?=$n+1?></span>
    <div><h3><?=htmlspecialchars($b['name'])?></h3><p><?=htmlspecialchars($b['specialty'])?></p></div><span class="bc-rate">⭐ <?=$e($b['rating'])?></span></article><?php endforeach;?>
@@ -745,13 +815,14 @@ $notifs=$p->query('SELECT * FROM notifications ORDER BY id DESC LIMIT 8')->fetch
 </section><?php foot($cfg); exit; }
 if($uri==='/teia'){ head('Teia do fluxo'); ?>
 <section class="teia-head"><h2>Teia <em>do fluxo</em> 🕸️</h2>
-<p>Uma rede integrada de atendimento: <strong><?=count($p->query('SELECT slug FROM flow_nodes')->fetchAll())?> blocos</strong> ligados — saudação, agendamento, catálogo, bebidas, acessibilidade 🧩, lembrete da vaga, clube, loja e conversas do dia a dia. Arraste os blocos, selecione para editar a mensagem do Dom e salve: o fluxo real será atualizado imediatamente. Teste na conversa do Dom e observe o caminho <strong>acender em dourado</strong>.</p>
-<div class="teia-tools"><button class="btn" id="zoom-in">Zoom +</button><button class="btn" id="zoom-out">Zoom −</button>
+<p>Uma rede integrada de atendimento: <strong><?=count($p->query('SELECT slug FROM flow_nodes')->fetchAll())?> blocos</strong> ligados — saudação, agendamento, catálogo, bebidas, acessibilidade 🧩, lembrete da vaga, clube, loja e conversas do dia a dia. Arraste os blocos, selecione para editar a mensagem do Dom e salve: o fluxo real será atualizado imediatamente. A validação estrutural aponta destinos quebrados, órfãos e gatilhos duplicados. Teste na conversa do Dom e observe o caminho <strong>acender em dourado</strong>.</p>
+<div class="teia-tools"><button class="btn gold" id="fit-all" title="Mostrar a teia inteira na tela">⛶ Enquadrar tudo</button><button class="btn" id="zoom-in">Zoom +</button><button class="btn" id="zoom-out">Zoom −</button>
 <input id="search" placeholder="🔎 Buscar bloco" aria-label="Buscar bloco">
 <select id="versions" aria-label="Versões"></select><button class="btn" id="restore">Restaurar versão</button>
 <button class="btn gold" data-open-flow>▶ Testar com o Dom</button></div></section>
-<div class="teia-wrap"><div id="teia-box"><svg id="teia-svg" aria-hidden="true"></svg><div id="teia-world"></div><canvas id="minimap" width="170" height="110"></canvas></div>
-<aside class="panel"><h3 id="ed-title">Clica num bloco</h3><p id="ed-stats"></p>
+<div class="teia-wrap"><div id="teia-box"><svg id="teia-svg" aria-hidden="true"></svg><div id="teia-world"></div><canvas id="minimap" width="170" height="110" title="Minimapa: clique ou arraste para navegar" aria-label="Minimapa da teia, clique para navegar"></canvas></div>
+<aside class="panel"><div id="teia-validation" role="status" aria-live="polite"></div>
+<h3 id="ed-title">Selecione um bloco</h3><p id="ed-stats"></p>
 <label>Título<br><input id="ed-name" class="full-input" maxlength="80"></label>
 <label>Mensagem do Dom<br><textarea id="ed-msg" placeholder="Usa variáveis: {nome} {servico} {barbeiro} {horario} {codigo}"></textarea></label>
 <label>Palavras-gatilho (bloco novo/personalizado, separadas por vírgula)<br>
@@ -769,38 +840,71 @@ if($uri==='/teia'){ head('Teia do fluxo'); ?>
 <script>
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const box=document.querySelector('#teia-box'),world=document.querySelector('#teia-world'),svg=document.querySelector('#teia-svg');
-let nodes=[],edges=[],scale=.62,panX=10,panY=10,sel=null;
+let nodes=[],edges=[],scale=.62,panX=10,panY=10,sel=null,fitted=false,miniT=null;
+const MIN_SCALE=.1,MAX_SCALE=1.6;
 const EDGES=[['inicio','boasvindas'],['boasvindas','menu'],['menu','agendar'],['agendar','combo'],['combo','barbeiro'],['agendar','barbeiro'],['barbeiro','dia'],['dia','horario'],['horario','lotado'],['lotado','fila'],['horario','confirmar'],['confirmar','confirmado'],['menu','loja'],['loja','pedido'],['menu','clube'],['menu','indicacao'],['menu','avaliacao'],['avaliacao','gerente'],['menu','humano'],['promo','menu'],['confirmado','loja'],
 ['inicio','saudacao'],['saudacao','menu'],['saudacao','agendar'],['saudacao','bebidas'],['menu','horarios-livres'],['horarios-livres','catalogo-oferta'],['horarios-livres','agendar'],['catalogo-oferta','agendar'],['menu','bebidas'],['bebidas','bebidas-cardapio'],['bebidas-cardapio','bebida-anotada'],['bebida-anotada','agendar'],['bebida-anotada','menu'],['confirmado','bebidas'],['confirmado','lembrete'],
 ['menu','acessibilidade'],['acessibilidade','crianca-neuro'],['acessibilidade','horario-calmo'],['crianca-neuro','horario-calmo'],['crianca-neuro','agendar'],['crianca-neuro','humano'],['horario-calmo','agendar'],['menu','crianca-corte'],['crianca-corte','crianca-neuro'],['crianca-corte','agendar'],['menu','alergia'],['alergia','humano'],
-['menu','lembrete'],['lembrete','lembrete-confirmado'],['lembrete-confirmado','agendar'],['lembrete-confirmado','menu'],['fila','lembrete'],['menu','pagamento'],['pagamento','agendar'],['menu','estacionamento'],['menu','wifi'],['menu','acompanhante'],['acompanhante','bebidas'],['menu','atraso'],['atraso','menu'],['menu','primeira-vez'],['primeira-vez','catalogo-oferta'],['primeira-vez','agendar'],['menu','fila-info'],['fila-info','fila'],['saudacao','primeira-vez'],['bebidas','acompanhante'],['acessibilidade','menu'],['horarios-livres','menu']];
+['menu','lembrete'],['lembrete','lembrete-confirmado'],['lembrete-confirmado','agendar'],['lembrete-confirmado','menu'],['fila','lembrete'],['menu','pagamento'],['pagamento','agendar'],['menu','estacionamento'],['menu','wifi'],['menu','acompanhante'],['acompanhante','bebidas'],['menu','atraso'],['atraso','menu'],['menu','primeira-vez'],['primeira-vez','catalogo-oferta'],['primeira-vez','agendar'],['menu','fila-info'],['fila-info','fila'],['saudacao','primeira-vez'],['bebidas','acompanhante'],['acessibilidade','menu'],['horarios-livres','menu'],['acessibilidade','medo-espelho'],['acessibilidade','capa-corte'],['acessibilidade','colo-responsavel'],['acessibilidade','fone-abafador'],['acessibilidade','alergia-produto'],['acessibilidade','medo-secador'],['acessibilidade','agua-cabelo'],['acessibilidade','cabelo-pescoco'],['acessibilidade','tdah'],['acessibilidade','sindrome-down'],['acessibilidade','baixa-visao'],['acessibilidade','corte-incompleto'],['acessibilidade','garantia-corte'],['acessibilidade','contencao-nao'],['acessibilidade','cortar-dormindo'],['acessibilidade','video-tablet'],['acessibilidade','visita-previa'],['acessibilidade','comunicacao-figuras'],['acessibilidade','laudo-dispensado'],['acessibilidade','formacao-equipe']];
 function allEdges(){const map={agendar:'agendar',menu:'menu',loja:'loja',clube:'clube',bebidas:'bebidas',acessibilidade:'acessibilidade',lembrete:'lembrete',cortes:'catalogo-oferta',quiz:'catalogo-oferta',humano:'humano',avaliacao:'avaliacao',indicacao:'indicacao'};
  const dyn=[];nodes.forEach(n=>{let opts=[];try{opts=JSON.parse(n.options||'[]')}catch(e){}
   opts.forEach(o=>{const v=String(o[1]||'');const to=v.startsWith('node:')?v.slice(5):map[v];if(to&&to!==n.slug)dyn.push([n.slug,to]);});});
  return [...EDGES,...dyn].filter((e,i,a)=>a.findIndex(x=>x[0]===e[0]&&x[1]===e[1])===i);}
-async function load(){const r=await fetch('/api/teia');const d=await r.json();nodes=d.nodes;render();
+let validation=[];
+function renderValidation(){const box2=document.querySelector('#teia-validation');if(!box2)return;
+ if(!validation.length){box2.innerHTML='<p class="teia-ok">✅ Teia íntegra: nenhum problema estrutural.</p>';return;}
+ box2.innerHTML='<p class="teia-warn">⚠️ '+validation.length+' problema(s) estrutural(is) na Teia:</p><ul class="teia-issues">'
+  +validation.map((v,i)=>'<li><button type="button" class="teia-issue" data-issue="'+i+'"><strong>'+esc(v.slug)+'</strong> — '+esc(v.message)+'</button></li>').join('')+'</ul>';
+ box2.querySelectorAll('.teia-issue').forEach(b=>b.addEventListener('click',()=>{
+  const v=validation[+b.dataset.issue];const n=nodes.find(x=>x.slug===v.slug);if(n){select(n);centerOn(n);}}));}
+function centerOn(n){panX=box.clientWidth/2-(+n.x+95)*scale;panY=box.clientHeight/2-(+n.y+48)*scale;fitted=false;apply();}
+async function load(fit=false){const r=await fetch('/api/teia');const d=await r.json();nodes=d.nodes;validation=d.validation||[];render();renderValidation();
+ if(fit)fitToView();
  const v=document.querySelector('#versions');v.innerHTML=d.versions.map(x=>`<option value="${+x.id}">${esc(x.label)} · ${esc(String(x.created_at).slice(0,16).replace('T',' '))}</option>`).join('')||'<option value="">sem versões</option>';}
 function apply(){world.style.transform=`translate(${panX}px,${panY}px) scale(${scale})`;drawEdges();drawMini();}
+/* Limites reais da rede (posição + tamanho de cada bloco) */
+function bounds(){let x1=Infinity,y1=Infinity,x2=-Infinity,y2=-Infinity;
+ nodes.forEach(n=>{x1=Math.min(x1,+n.x);y1=Math.min(y1,+n.y);
+  x2=Math.max(x2,+n.x+(n._w||190));y2=Math.max(y2,+n.y+(n._h||96));});
+ return nodes.length?{x1,y1,x2,y2,w:x2-x1,h:y2-y1}:{x1:0,y1:0,x2:1,y2:1,w:1,h:1};}
+/* Enquadra a teia inteira na caixa, centralizada */
+function fitToView(){if(!nodes.length||!box.clientWidth)return;const b=bounds(),pad=26;
+ scale=Math.max(MIN_SCALE,Math.min(1.1,(box.clientWidth-pad*2)/b.w,(box.clientHeight-pad*2)/b.h));
+ panX=(box.clientWidth-b.w*scale)/2-b.x1*scale;
+ panY=(box.clientHeight-b.h*scale)/2-b.y1*scale;
+ fitted=true;apply();}
+/* Zoom mantendo o ponto sob o cursor (ou o centro) parado na tela */
+function zoomAt(cx,cy,factor){const ns=Math.max(MIN_SCALE,Math.min(MAX_SCALE,scale*factor));
+ panX=cx-(cx-panX)*(ns/scale);panY=cy-(cy-panY)*(ns/scale);scale=ns;fitted=false;apply();}
 function render(){world.querySelectorAll('.node').forEach(e=>e.remove());
  const max=Math.max(...nodes.map(n=>+n.passes),1);
  nodes.forEach(n=>{const el=document.createElement('div');el.className='node';el.dataset.slug=n.slug;el.dataset.type=n.type;
   el.style.left=n.x+'px';el.style.top=n.y+'px';el.style.boxShadow=`0 0 ${Math.round(22*(n.passes/max))}px rgba(212,167,44,${.15+.5*(n.passes/max)})`;
   const clicks=JSON.parse(n.clicks||'{}');const top=Object.entries(clicks).sort((a,b)=>b[1]-a[1])[0];
-  el.innerHTML=`<span class="tp">${esc(n.type)}</span><h4>${esc(n.title)}</h4><small>${+n.passes} passagens${top?' · top: '+esc(top[0])+' ('+(+top[1])+')':''}</small>`;
+  const issues=validation.filter(v=>v.slug===n.slug).length;
+  el.innerHTML=`<span class="tp">${esc(n.type)}</span>${issues?'<span class="node-badge" title="'+issues+' problema(s) estrutural(is)">⚠️ '+issues+'</span>':''}<h4>${esc(n.title)}</h4><small>${+n.passes} passagens${top?' · top: '+esc(top[0])+' ('+(+top[1])+')':''}</small>`;
+  el.tabIndex=0;el.setAttribute('role','button');
+  el.setAttribute('aria-label','Bloco '+n.title+' ('+n.slug+')'+(issues?', '+issues+' problema(s) estrutural(is)':''));
+  el.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();select(n);}});
   el.addEventListener('pointerdown',e=>startDrag(e,n,el));el.addEventListener('click',()=>select(n));
-  world.appendChild(el);});
+  world.appendChild(el);n._w=el.offsetWidth||190;n._h=el.offsetHeight||96;});
  apply();}
-function center(slug){const n=nodes.find(x=>x.slug===slug);return n?[n.x+95,n.y+42]:[0,0];}
+function center(slug){const n=nodes.find(x=>x.slug===slug);return n?[+n.x+(n._w||190)/2,+n.y+(n._h||96)/2]:[0,0];}
 function drawEdges(){svg.setAttribute('viewBox',`0 0 ${box.clientWidth} ${box.clientHeight}`);svg.innerHTML='';
  allEdges().forEach(([a,b])=>{const [x1,y1]=center(a),[x2,y2]=center(b);const p=document.createElementNS('http://www.w3.org/2000/svg','path');
   p.setAttribute('d',`M ${x1*scale+panX} ${y1*scale+panY} C ${x1*scale+panX+70} ${y1*scale+panY}, ${x2*scale+panX-70} ${y2*scale+panY}, ${x2*scale+panX} ${y2*scale+panY}`);
   p.setAttribute('class','edge');p.dataset.from=a;p.dataset.to=b;svg.appendChild(p);});}
-function drawMini(){const c=document.querySelector('#minimap');if(!c)return;const g=c.getContext('2d');g.clearRect(0,0,170,110);
- const mx=Math.max(...nodes.map(n=>+n.x+200),1700),my=Math.max(...nodes.map(n=>+n.y+110),900),kx=170/mx,ky=110/my;
- g.strokeStyle='rgba(138,109,47,.6)';allEdges().forEach(([a,b])=>{const [x1,y1]=center(a),[x2,y2]=center(b);g.beginPath();g.moveTo(x1*kx,y1*ky);g.lineTo(x2*kx,y2*ky);g.stroke();});
- nodes.forEach(n=>{g.fillStyle=n.slug===sel?'#f3c94f':'#d4a72c';g.fillRect(n.x*kx,n.y*ky,6,4);});}
+function drawMini(){const c=document.querySelector('#minimap');if(!c||!nodes.length)return;const g=c.getContext('2d');g.clearRect(0,0,170,110);
+ const b=bounds(),pad=60,k=Math.min(170/(b.w+pad*2),110/(b.h+pad*2));
+ const ox=(170-b.w*k)/2-b.x1*k,oy=(110-b.h*k)/2-b.y1*k;miniT={k,ox,oy};
+ const mx=x=>x*k+ox,my=y=>y*k+oy;
+ g.strokeStyle='rgba(138,109,47,.6)';allEdges().forEach(([a,bb])=>{const [x1,y1]=center(a),[x2,y2]=center(bb);g.beginPath();g.moveTo(mx(x1),my(y1));g.lineTo(mx(x2),my(y2));g.stroke();});
+ nodes.forEach(n=>{g.fillStyle=n.slug===sel?'#f3c94f':'#d4a72c';g.fillRect(mx(+n.x),my(+n.y),Math.max(3,(n._w||190)*k),Math.max(2,(n._h||96)*k));});
+ /* retângulo do que está visível na tela */
+ g.strokeStyle='#f3c94f';g.lineWidth=1.5;
+ g.strokeRect(mx(-panX/scale),my(-panY/scale),box.clientWidth/scale*k,box.clientHeight/scale*k);}
 function startDrag(e,n,el){e.preventDefault();const sx=e.clientX,sy=e.clientY,ox=n.x,oy=n.y;let moved=false;
- const mv=ev=>{moved=true;n.x=ox+(ev.clientX-sx)/scale;n.y=oy+(ev.clientY-sy)/scale;el.style.left=n.x+'px';el.style.top=n.y+'px';drawEdges();drawMini();};
+ const mv=ev=>{moved=true;fitted=false;n.x=ox+(ev.clientX-sx)/scale;n.y=oy+(ev.clientY-sy)/scale;el.style.left=n.x+'px';el.style.top=n.y+'px';drawEdges();drawMini();};
  const up=()=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',up);if(moved)savePos(n);};
  addEventListener('pointermove',mv);addEventListener('pointerup',up);}
 async function savePos(n){await fetch('/api/teia/pos',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({slug:n.slug,x:n.x,y:n.y})});}
@@ -821,8 +925,8 @@ async function teiaPost(url,data,okMsg){const fb=document.querySelector('#ed-fee
  try{const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
   const d=await r.json();fb.textContent=d.ok?okMsg:'⚠️ '+d.error;if(d.ok)await load();return d;
  }catch(e){fb.textContent='⚠️ Conexão tropeçou. Nada foi confirmado.';return {ok:false};}}
-document.querySelector('#ed-save').addEventListener('click',async()=>{if(!sel)return alert('Clica num bloco primeiro.');
- await teiaPost('/api/teia/save',editorPayload(sel),'✅ Salvo! O Dom já responde do jeito novo. Testa na conversa ao lado. 👑');});
+document.querySelector('#ed-save').addEventListener('click',async()=>{if(!sel){document.querySelector('#ed-feedback').textContent='Selecione um bloco primeiro.';return;}
+ await teiaPost('/api/teia/save',editorPayload(sel),'✅ Salvo. O Dom já responde na nova versão. Teste na conversa. 👑');});
 document.querySelector('#ed-create').addEventListener('click',async()=>{
  const slug=document.querySelector('#new-slug').value.trim().toLowerCase();
  const d=await teiaPost('/api/teia/create',editorPayload(slug),'✅ Bloco criado. Informe uma palavra-gatilho para testar com o Dom.');
@@ -831,19 +935,38 @@ document.querySelector('#ed-delete').addEventListener('click',async()=>{if(!sel)
  if(!confirm('Excluir este bloco criado por você? A versão anterior fica salva.'))return;
  await teiaPost('/api/teia/delete',{slug:sel},'✅ Bloco excluído.');sel=null;});
 document.querySelector('#restore').addEventListener('click',async()=>{const id=document.querySelector('#versions').value;if(!id)return;
- await fetch('/api/teia/restore',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id})});alert('Versão restaurada.');load();});
-document.querySelector('#zoom-in').onclick=()=>{scale=Math.min(1.4,scale*1.15);apply();};
-document.querySelector('#zoom-out').onclick=()=>{scale=Math.max(.3,scale/1.15);apply();};
+ if(!confirm('Restaurar esta versão da Teia? Blocos criados depois dela serão removidos. O estado atual fica salvo como nova versão.'))return;
+ const fb=document.querySelector('#ed-feedback');fb.textContent='Restaurando…';
+ try{const r=await fetch('/api/teia/restore',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id})});
+  const d=await r.json();
+  if(d.ok){fb.textContent='✅ Versão restaurada. O estado anterior também ficou salvo nas versões.';await load(true);}
+  else fb.textContent='⚠️ '+(d.error||'Não foi possível restaurar.');
+ }catch(e){fb.textContent='⚠️ Conexão tropeçou. Nada foi confirmado.';}});
+document.querySelector('#fit-all').onclick=()=>fitToView();
+document.querySelector('#zoom-in').onclick=()=>zoomAt(box.clientWidth/2,box.clientHeight/2,1.2);
+document.querySelector('#zoom-out').onclick=()=>zoomAt(box.clientWidth/2,box.clientHeight/2,1/1.2);
 document.querySelector('#search').addEventListener('input',e=>{const q=e.target.value.toLowerCase();
  document.querySelectorAll('.node').forEach(el=>{el.style.opacity=!q||el.textContent.toLowerCase().includes(q)?1:.25;});});
-let panning=null;box.addEventListener('pointerdown',e=>{if(e.target===box||e.target===svg)panning=[e.clientX-panX,e.clientY-panY];});
+let panning=null;box.addEventListener('pointerdown',e=>{if(e.target===box||e.target===svg){panning=[e.clientX-panX,e.clientY-panY];fitted=false;}});
 addEventListener('pointermove',e=>{if(panning){panX=e.clientX-panning[0];panY=e.clientY-panning[1];apply();}});
 addEventListener('pointerup',()=>panning=null);
-box.addEventListener('wheel',e=>{e.preventDefault();scale=Math.max(.3,Math.min(1.4,scale*(e.deltaY<0?1.08:.92)));apply();},{passive:false});
+box.addEventListener('wheel',e=>{e.preventDefault();const r=box.getBoundingClientRect();
+ zoomAt(e.clientX-r.left,e.clientY-r.top,e.deltaY<0?1.1:1/1.1);},{passive:false});
+/* minimapa clicável/arrastável: leva a vista ao ponto tocado */
+const mini=document.querySelector('#minimap');let miniDrag=false;
+function miniGo(e){if(!miniT)return;const r=mini.getBoundingClientRect();
+ const wx=((e.clientX-r.left)*(170/r.width)-miniT.ox)/miniT.k;
+ const wy=((e.clientY-r.top)*(110/r.height)-miniT.oy)/miniT.k;
+ panX=box.clientWidth/2-wx*scale;panY=box.clientHeight/2-wy*scale;fitted=false;apply();}
+mini.addEventListener('pointerdown',e=>{e.preventDefault();e.stopPropagation();miniDrag=true;miniGo(e);});
+addEventListener('pointermove',e=>{if(miniDrag)miniGo(e);});
+addEventListener('pointerup',()=>miniDrag=false);
+/* janela mudou de tamanho: se estava enquadrado, reenquadra */
+addEventListener('resize',()=>{if(fitted)fitToView();else apply();});
 window.__teiaLight=function(visited){document.querySelectorAll('.node.lit,.edge.lit').forEach(e=>e.classList.remove('lit'));
  visited.forEach((slug,i)=>{setTimeout(()=>{const el=document.querySelector(`.node[data-slug="${slug}"]`);if(el)el.classList.add('lit');
   document.querySelectorAll(`.edge[data-to="${slug}"]`).forEach(p=>p.classList.add('lit'));},i*450);});};
-load().then(()=>{if(location.search.includes('demo'))setTimeout(()=>window.__teiaLight(['inicio','boasvindas','menu','agendar','barbeiro','dia','horario','confirmar','confirmado']),600);});
+load(true).then(()=>{if(location.search.includes('demo'))setTimeout(()=>window.__teiaLight(['inicio','boasvindas','menu','agendar','barbeiro','dia','horario','confirmar','confirmado']),600);});
 
 </script>
 <?php foot($cfg); exit; }

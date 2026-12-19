@@ -1,181 +1,182 @@
-# Barbearia Dominus — Página + Fluxo WhatsApp
+# Barbearia Dominus — Página + Fluxo WhatsApp + 2 sistemas em PHP
 
-Projeto PHP (MVC próprio, PDO/SQLite, pt-BR), demonstração aberta sem senha.
+Projeto PHP (MVC próprio, PDO/SQLite, pt-BR), demonstração aberta sem senha
+para avaliação. Identidade preta e dourada, linguagem editorial premium.
 
 **Site publicado:** https://barbearia-dominus.infinityfree.io/
+**Fluxo separado:** https://barbearia-dominus.infinityfree.io/fluxo-whatsapp
 **Repositório:** https://github.com/eidison081/barbearia-dominus
-Mascote **Dom** (estilo BuddyPoke) atende no fluxo com cara de WhatsApp, opções em
-botões, texto livre, memória do cliente, agendamento real, loja, Clube Dominus,
-indicação, avaliação e fila de espera. Painel do dono e **teia do fluxo** visual:
-editar um bloco e salvar faz o Dom obedecer na hora; no teste ao vivo o caminho
-acende em dourado.
 
-## Rodar local
+O mascote **Dom** (rig articulado em PNGs, estilo BuddyPoke) atende numa
+conversa com cara de WhatsApp: opções em botões, texto livre com intenções e
+sinônimos, memória do cliente, agendamento real, loja, Clube Dominus,
+indicação, avaliação, fila e fila de espera. Ele é um **atendente programado**
+(regras, gatilhos, contexto e fluxo) — não é IA generativa, não usa a API
+oficial do WhatsApp e não tem voz.
+
+## Como rodar e testar
+
 ```bash
 php -S localhost:8091 -t public public/index.php
 # abra http://localhost:8091
-php tests/run.php   # suíte completa (fluxo, cortes, módulos, F1/F2)
+php tests/run.php   # suíte completa em banco SQLite temporário isolado
 ```
-O banco SQLite é criado e populado automaticamente na primeira abertura.
+
+O banco SQLite é criado e populado automaticamente na primeira abertura
+(`database/dominus.sqlite`, migrações idempotentes por `meta.seed_version`;
+edições feitas na Teia persistem e nunca são sobrescritas pelo seed).
 
 ## Rotas
-- `/` página · `/fluxo` abre direto no Dom · `/loja` loja com carrinho
-- `/cortes` catálogo de 15 cortes com foto, filtro/busca/ordenação e detalhe por corte
-- **Teia de fluxo** e **Painel** ficam visíveis no menu principal (destaque
-  dourado, mobile e desktop), sem senha — pro professor achar de primeira.
-  O rodapé repete os links em “Área de demonstração (professor)” com o Modo TV
-- `/painel` · `/teia` (editor visual; `/teia?demo=1` acende o caminho) · `/tv`
 
-## Roteiro de demonstração pro professor (3 minutos)
-1. (30s) Página: hero, serviços com preço, barbeiros, Clube e loja.
-2. (30s) Catálogo de cortes: filtra por estilo, abre um corte e clica em
-   **"Agendar este corte"** — o Dom já sabe o corte. Ou digita no fluxo
-   **"quero um taper fade sábado"**, ou pede o quiz de 3 perguntas.
-3. (45s) Clica no Dom, digita **"quero cortar sábado de manhã"** — ele entende,
-   mostra horários livres reais, confirma e gera código. Dom comemora animado.
-4. (30s) No menu do Dom: Loja (compra baixa estoque), Clube (créditos) e Indicação.
-5. (45s) No menu principal, **Teia de fluxo**: arrasta um bloco, edita a mensagem de Boas-vindas,
-   salva, testa com o Dom e vê o caminho acender em dourado. Mostra estatísticas.
-6. (15s) No menu principal, **Painel**: cortes mais pedidos, agenda, faturamento por barbeiro, estoque com alerta, etiquetas,
-   aniversariantes e alertas.
+| Rota | O que é |
+|---|---|
+| `/` | Página: hero com equipe, serviços, cortes, Clube, fila, acessibilidade, loja |
+| `/fluxo-whatsapp` (alias `/fluxo`) | **Fluxo de WhatsApp separado**: só a conversa do Dom em tela cheia, sem menu/site |
+| `/cortes`, `/cortes/<slug>` | Catálogo de 15 cortes (foto, preço, duração, manutenção, filtro/busca/ordenação, quiz, agendar este corte) |
+| `/loja` | Loja com carrinho, estoque real e checkout idempotente |
+| `/avaliacoes` | Avaliações com foto (upload validado por conteúdo, metadados removidos) |
+| `/simulador` | Simulador de estilo |
+| `/painel` | Painel do dono (demo sem senha): agenda arrastável, folgas, serviços, produtos/estoque, pedidos, alertas, fila, relatórios, comissão |
+| `/teia` | **Teia do fluxo**: editor visual dos **83 blocos** do Dom (arrastar, zoom/pan, enquadrar tudo, minimapa, criar/editar/excluir, validação estrutural, versões e restauração) |
+| `/tv` | Modo TV: fila ao vivo para a tela da casa |
+
+Painel, Teia e Modo TV ficam visíveis no menu/rodapé, sem senha, para o
+professor achar de primeira.
+
+## O Dom e a Teia (83 blocos)
+
+- Abertura: ao abrir ou receber um “oi”, o Dom se apresenta (“Olá, tudo
+  bem? Eu me chamo Dom, assistente virtual da Barbearia Dominus”), pede o
+  nome e, em seguida, o WhatsApp para memorizar o cliente na próxima
+  visita — **os dois opcionais**, com botão “Prefiro não informar”. Ao
+  concluir (informando ou pulando), responde “Anotado/Sem problema.
+  Deseja ver nosso menu ou prefere perguntar alguma coisa?”. Se o cliente
+  ignora o cadastro e pede horário ou faz uma pergunta, o Dom responde
+  direto, sem voltar a pedir nome/WhatsApp. **Sem código de verificação**:
+  fora da abertura, telefone só é exigido quando necessário confirmar a
+  reserva (ou ação equivalente). Telefone digitado sozinho não expõe histórico, avisos, saldo
+  nem próximo agendamento de cliente existente; cancelar/remarcar exige
+  código do agendamento + telefone correspondente, com limite de tentativas.
+- Tom formal de luxo (concierge). Atendimento exclusivo a crianças
+  neurodivergentes: contexto sensorial guardado (barulho, toque, medo de
+  espelho/capa/secador, colo do responsável, fone abafador, TDAH, síndrome
+  de Down, baixa visão, comunicação por figuras, laudo não exigido etc.),
+  notas sensoriais no agendamento e alerta para a equipe. Sem promessas
+  falsas: sem garantia de concluir o corte, sem contenção, sem corte durante
+  o sono, sem certificação inventada.
+- Editar um bloco na Teia e salvar faz o Dom obedecer na hora; o teste ao
+  vivo acende o caminho em dourado. Blocos personalizados têm
+  palavras-gatilho (4+ letras, palavra inteira) e conexões `node:slug`.
+- **Validação estrutural** (`Extras::validateTeia`): destino
+  inexistente/desconhecido, ciclo próprio, bloco sem saída, mensagem vazia,
+  gatilho curto/duplicado e bloco órfão aparecem no painel da `/teia`;
+  salvar/criar recusa destino inválido, ciclo próprio e gatilho duplicado.
+  Excluir bloco reescreve opções que apontavam para ele de volta ao menu,
+  em transação.
+- **Restauração integral de versão** (`Extras::restoreTeiaSnapshot`): o
+  snapshot é validado inteiro antes de qualquer escrita (slug duplicado,
+  bloco malformado, destino inexistente/desconhecido, ciclo próprio ou
+  gatilho duplicado abortam sem alterar nada). Na transação, o estado atual
+  vira nova versão (restaurar é reversível), blocos personalizados criados
+  depois do snapshot são removidos, blocos excluídos voltam e todos os
+  campos são reaplicados (tipo, título, mensagem, opções/conexões,
+  gatilhos, posição X/Y, custom, passes, clicks, drops). Blocos permanentes
+  da casa ausentes de um snapshot antigo são preservados (apagá-los
+  quebraria intenções nativas). Qualquer erro faz rollback integral.
+- Chat resiliente: “Tentar novamente” reenvia exatamente o que falhou,
+  timeout de 20s, status “digitando…”, rolagem inteligente com botão
+  “Novas mensagens”, limite de 500 caracteres, digitar mantém o Dom acordado.
+- Animação articulada preservada (cabeça, tronco, braços, mãos, pernas),
+  com respiração, gestos por intenção, `prefers-reduced-motion` respeitado
+  inclusive se alterado com a página aberta, e pausa com a aba oculta.
+
+## WhatsApp: conversa no site × click-to-chat
+
+- A conversa do Dom acontece **dentro do site** e grava no banco
+  (agendamento, cancelamento/remarcação, Clube, loja, bebidas, lembrete).
+- Depois da confirmação gravada pelo backend — e só então — o Dom mostra
+  **ENVIAR RESUMO PELO WHATSAPP**: link `wa.me` montado no servidor com
+  nome, serviço, corte, barbeiro, data, horário, valor e código. O cliente
+  ainda pressiona enviar no WhatsApp.
+- **WhatsApp Cloud API não é implementada**: nada é enviado
+  automaticamente, não há webhook nem token.
+- O número é **demonstrativo fictício** (`5581000000000`, 81 000000000 —
+  não existe), centralizado em `config.php` (`'whatsapp'`); trocar ali troca
+  página, rodapé e resumo. Endereço e dados da casa também são fictícios.
+
+## Segurança da demonstração (honesto)
+
+Painel, Teia, Modo TV e APIs administrativas ficam abertos **de propósito**
+para avaliação, com dados simulados e telefones mascarados. Isso **não é
+segurança de produção**: quem tiver o link pode editar a demonstração.
+Proteções que existem mesmo assim:
+
+- `demo_open_access` em `config.php` é respeitado: com `false`, Painel,
+  Teia, Modo TV e APIs administrativas (`/api/teia*`, `/api/painel/*`,
+  avançar fila, disparar lembretes) respondem 403. Com `true` (avaliação),
+  tudo segue aberto sem senha.
+- CSRF automático por sessão (token vai sozinho nas chamadas da página;
+  professor não digita senha nem código), validação de origem, sessão
+  strict, cookie HttpOnly/SameSite e Secure em HTTPS, headers de segurança
+  e CSP (com `'unsafe-inline'` porque a hospedagem gratuita retorna 403 para
+  `.js` externo — por isso o JS é embutido).
+- Rate limit por rota/IP (mais apertado em restaurar/excluir e no admin),
+  JSON inválido vira 400, rota de API desconhecida vira 404 JSON, métodos
+  HTTP conferidos antes de ler/escrever.
+- Preço/estoque/benefício sempre lidos do banco; estado do chat saneado por
+  whitelist; agendamento sem choque (duração, almoço, folgas, concorrência
+  em transação com `busy_timeout`); checkout idempotente por chave;
+  cancelar pedido devolve estoque; relatório não conta pedido cancelado;
+  lembrete reivindicado atomicamente; upload de foto validado por conteúdo
+  (JPG/PNG/WebP, máx. 2 MB) com EXIF/XMP removidos; `.htaccess` bloqueia
+  arquivos de dados/desenvolvimento.
+- Recuperação da demonstração: versões da Teia permitem reverter o fluxo;
+  para zerar tudo, apague `database/dominus.sqlite` e abra o site (o seed
+  recria os dados fictícios). Em produção real seria necessário login de
+  verdade no painel — fora do escopo desta demonstração.
+
+## SEO e acessibilidade
+
+Título e descrição específicos por rota (inclusive detalhe de corte),
+Open Graph, canonical, favicon e `noindex` nas áreas administrativas.
+Skip-link, foco visível, navegação por teclado (blocos da Teia focáveis),
+`aria-expanded` no menu, alvos de toque de 44px+, tabelas roláveis no
+mobile, imagens com dimensões/lazy loading e preload só do hero/loja.
+
+## Estrutura
+
+```
+config.php            WhatsApp demonstrativo, demo_open_access, timezone
+public/index.php      rotas, APIs e páginas (PHP)
+public/assets/        CSS, JS (embutido nas páginas) e imagens otimizadas
+src/Models/Db.php     SQLite, migrações e seeds (83 blocos)
+src/Services/Flow.php conversa do Dom (intenções, agendamento, Clube...)
+src/Services/Extras.php fila, relatório, validação/restauração da Teia, rate limit
+views/layout.php      cabeçalho/rodapé, widget do Dom e página do fluxo
+tests/run.php         suíte automatizada (banco temporário isolado)
+database/             SQLite criado na primeira abertura (não vai no ZIP)
+storage/              uploads de avaliações (não vai no ZIP)
+```
 
 ## Deploy InfinityFree
-Suba o conteúdo de `barbearia-dominus-deploy.zip` em `htdocs/` (o `.htaccess` da
-raiz aponta para `public/`). Garanta permissão de escrita em `database/`.
-Troque o WhatsApp demonstrativo em `config.php`.
 
-## Segurança (F2, 18/12/2026)
-Demo aberta sem senha, mas com CSRF automático por sessão (token vai sozinho
-nas chamadas da página), headers de segurança, escapes anti-XSS, preço sempre
-do banco, checkout/agendamento em transação, fila pública sem telefone,
-upload de foto validado por conteúdo e `.htaccess` bloqueando arquivos de
-desenvolvimento/dados. JS continua inline porque a hospedagem gratuita
-retorna 403 para `.js` externo.
+Pacote atual: **`barbearia-dominus-fluxo-v9.zip`** (raiz pronta para
+`htdocs`, sem SQLite e sem `.env` — extrair por cima preserva o banco e a
+configuração ao vivo). No gerenciador de arquivos da conta da Dominus,
+entre em `htdocs`, use “upload e extrair zip”, marque
+**“Carregar e extrair arquivo”** e inicie o upload. Garanta permissão de
+escrita em `database/` e `storage/`. ZIPs antigos (`-fluxo-v3/v4/v5/v6/v7/v8`,
+`-pole-v2` etc.) são histórico; o vigente é o v9.
 
-## Auditoria 10 blocos (18/12/2026)
-- Identidade por telefone: cliente existente só revela histórico, Clube,
-  créditos e notificações após código de 6 dígitos (tabela
-  `phone_verifications`, expira em 10 min, máx. 5 tentativas). Na demo o
-  código aparece na conversa; em produção deve ir por WhatsApp/SMS.
-- Créditos, Clube, aniversário e retorno só com telefone verificado e
-  valores lidos do banco; estado enviado pelo navegador não é fonte.
-- Cancelar/remarcar exige telefone verificado igual ao do agendamento;
-  código com 10 caracteres aleatórios e limite de tentativas na sessão.
-- `/api/avisos` exige sessão verificada; `/api/painel/mover` não retorna
-  telefone; Painel/TV mascaram telefones.
-- Seed/normalização rodam uma vez (`meta.seed_version`); edições da Teia
-  persistem. Datas de relatório/previsão usam America/Recife; janela de
-  agendamento única de 30 dias.
-- JS continua inline: testado na hospedagem gratuita em 17/12/2026, que
-  retorna 403 para `.js` externo direto; por isso a CSP mantém
-  `'unsafe-inline'` em `script-src`. Favicons existem em
-  `public/assets/` e `public/assets/img/`.
+## Roteiro rápido para o avaliador (3 minutos)
 
-### Rotas públicas da demo (sem senha, de propósito)
-Página, catálogo, loja, fila, avaliações, simulador e fluxo do Dom são
-públicos para o professor avaliar. Painel, Teia e Modo TV também ficam
-abertos nesta demonstração (Teia e Painel no menu principal), com dados simulados e
-telefones mascarados — não usar assim em produção.
-
-## Teia máxima (19/12/2026)
-O Dom entende o máximo de intenções e sinônimos sem IA externa: contexto
-sensorial (criança neurodivergente, barulho, toque, ambiente tranquilo) é
-guardado e vira atendimento exclusivo em horário reservado, com notas no
-agendamento e alerta para a equipe — mesmo quando a mensagem chega na etapa
-do nome ou do WhatsApp. São **63+ blocos** na teia, incluindo tesoura sem
-máquina, pausa/acolhimento, visita de adaptação, mobilidade, Libras,
-higiene, tipos de cabelo e dezenas de dúvidas do dia a dia, tudo em tom
-formal de luxo e editável na Teia.
-
-## Teia grande (19/12/2026)
-A teia do fluxo virou uma verdadeira teia de aranha: **40 blocos** ligados
-(migração `seed_version=3`, idempotente — só adiciona, nunca sobrescreve
-edição feita na Teia). Novos ramos, todos editáveis na Teia e obedecidos
-pelo Dom na hora:
-- **Saudação formal**: "oi" → "Olá, {nome}. É um prazer receber você na Dominus. Como posso ajudar você hoje?"
-- **Tem horário?** → "Temos sim! Quer que eu te mande o catálogo?" (catálogo/quiz/agendar)
-- **Bebidas da casa**: café, suco, água com e sem gás, energético, cappuccino
-  e cerveja com e sem álcool — cardápio com preços (tabela `drinks`, 8 itens),
-  pedido anotado pra visita com baixa de estoque; também na `/loja` e no painel.
-- **Acessibilidade 🧩**: equipe com treinamento para atender crianças
-  neurodivergentes, atendimento exclusivo, no ritmo da criança.
-  Laço de quebra-cabeça colorido (`public/assets/img/laco-neurodivergente.webp`,
-  fundo transparente) — no selo do hero, em tamanho grande na seção
-  própria e no rodapé; botões abrem o Dom já no assunto (`data-choice`).
-- **Lembrete da vaga**: cliente pede, Dom confirma ("pode deixar comigo"),
-  escolhe antecedência (30 min/1h/2h), registro na tabela `reminders`
-  ligado ao agendamento (ou preferência que liga sozinha no próximo booking).
-  Disparo quando falta pouco: painel → "Disparar lembretes vencidos"
-  (`POST /api/lembretes/disparar`) gera o aviso no sistema — na demonstração
-  ele aparece quando o cliente volta pelo telefone; em produção, WhatsApp/SMS.
-- Papo do dia a dia: pagamento/Pix, estacionamento, Wi-Fi, acompanhante,
-  atraso, primeira vez, alergia, corte infantil e fila ao vivo.
-Suíte: `php tests/run.php` — 160 testes.
-
-## Evolução profissional (19/12/2026)
-Painel e Teia continuam abertos sem senha para avaliação, por requisito da
-demonstração. Correções e evoluções reais:
-- Painel gerencia preço/duração de serviços, preço/estoque de produtos,
-  status de pedidos com transições válidas (cancelar devolve estoque) e
-  resolução de alertas.
-- Teia cria blocos personalizados com palavras-gatilho, edita título,
-  mensagem, gatilhos e opções/conexões (`node:slug`), exclui só blocos
-  criados pelo usuário e versiona antes de criar/editar/excluir. O Dom
-  executa o bloco novo no texto livre e pelas conexões.
-- Dom entende variações sem acento e sinônimos como “marcar/reservar”.
-- Loja altera/remove quantidades, respeita estoque, aceita WhatsApp opcional
-  e checkout idempotente por chave (repetir não duplica pedido nem estoque).
-- Segurança: rate limit por rota/IP, cookie Secure em HTTPS, sessão strict,
-  índices SQLite, preço administrativo em centavos e remoção de metadados
-  EXIF/XMP de fotos enviadas.
-- UX/acessibilidade: skip-link, chat sem envio duplicado, Escape fecha e
-  devolve foco, `aria-expanded`, feedback de salvamento e tabelas roláveis.
-Suíte: `php tests/run.php` — 172 testes.
-
-## WhatsApp: Dom no site × click-to-chat (19/12/2026)
-- **Conversa do Dom dentro do site**: agendamento, cancelamento/remarcação,
-  Clube, loja, bebidas e lembrete acontecem no fluxo do Dom e gravam no
-  banco (PDO/SQLite). É essa conversa que o professor testa em `/fluxo`.
-- **Transferência pro WhatsApp (click-to-chat)**: depois que o agendamento é
-  criado e confirmado pelo backend — e só então — o Dom mostra o botão
-  **ENVIAR RESUMO PELO WHATSAPP**. O link é
-  `https://wa.me/NUMERO?text=MENSAGEM`, montado no servidor a partir do
-  agendamento gravado (nome, serviço, corte, barbeiro, data, horário, valor
-  final e código), abre em nova aba com a mensagem pronta e o cliente ainda
-  precisa pressionar enviar no WhatsApp. Remarcação confirmada também gera
-  o resumo atualizado. Erro/horário recusado não gera botão, e repetir a
-  confirmação não duplica a reserva.
-- **API oficial (WhatsApp Cloud API)**: não implementada. Nada é enviado
-  automaticamente; não há webhook, token nem disparo pelo servidor.
-- O número é **demonstrativo fictício** (`5581000000000`, ou seja
-  81 000000000 — não existe, pra não cair no WhatsApp de ninguém) e fica
-  centralizado em `config.php` (`'whatsapp'`) — trocar ali troca página,
-  rodapé e resumo do Dom.
-
-### Roteiro rápido pro avaliador (agendamento + WhatsApp)
-1. Abre `/fluxo` (ou clica em **Conversar com o Dom**), informe seu nome e WhatsApp.
-2. Digita **"quero um taper fade sábado de manhã"** (ou escolhe no catálogo/quiz).
-3. Escolhe barbeiro e um horário livre real; confere o valor fechado.
-4. Toca em **✅ Confirmar** — o Dom gera o código do agendamento.
-5. Toca em **ENVIAR RESUMO PELO WHATSAPP**: o WhatsApp abre em nova aba com
-   nome, serviço, corte, barbeiro, data, horário, valor e código já escritos.
-   (Na demo o número é fictício; em produção, basta trocar em `config.php`.)
-Suíte: `php tests/run.php` — 242 testes.
-
-O Dom pergunta **"Como posso chamar você?"** e só aceita nome de verdade
-(1–3 palavras): frase/pedido digitado nessa etapa ("me indique o melhor
-corte") cai na intenção certa (quiz/agendamento) em vez de virar o nome
-do cliente.
-
-### Hardening do fluxo (telefone verificado)
-O `state` da conversa vem do navegador, então toda ação que usa telefone —
-lembrete (`lembrete`/`lembrete:N`), fila de espera, Clube, indicação,
-cancelar/remarcar — exige `isVerified()`: sem verificação o Dom não revela
-próximo agendamento nem código, não grava lembrete/fila e não altera
-`clients` nem pontos (inclusive no `book()`: histórico e `club_points` só
-mudam com telefone verificado). Painel, Teia e fila ao vivo seguem sem senha
-(demo intencional). Blocos personalizados da Teia só disparam com
-palavra-gatilho de 4+ caracteres casando palavra inteira, e depois das
-intenções nativas. Preços citados pelo Dom vêm da tabela `services`.
-Reenviar código de verificação dentro da validade não zera as tentativas e
-há limite de 5 pedidos de código por telefone por hora.
+1. Página: hero com equipe, serviços, Clube, acessibilidade e loja.
+2. `/cortes`: filtra, abre um corte, **Agendar este corte** — ou no fluxo
+   digita “quero um taper fade sábado de manhã” sem informar nome.
+3. `/fluxo-whatsapp`: pede horário, escolhe barbeiro/horário livre real,
+   confirma com telefone e recebe código + botão de resumo no WhatsApp.
+4. Menu → **Teia de fluxo**: 83 blocos enquadrados, painel de validação
+   íntegro, edita uma mensagem, salva e testa com o Dom; restaura a versão
+   anterior e confere que voltou.
+5. Menu → **Painel**: agenda, pedidos, estoque, relatórios e alertas com
+   dados reais do banco demonstrativo.

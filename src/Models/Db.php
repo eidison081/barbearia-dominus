@@ -7,7 +7,7 @@ class Db {
   $path=getenv('DOMINUS_DB') ?: dirname(__DIR__,2).'/database/dominus.sqlite';
   @mkdir(dirname($path),0775,true);
   $pdo=new PDO('sqlite:'.$path,null,null,[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_DEFAULT_FETCH_MODE=>PDO::FETCH_ASSOC]);
-  $pdo->exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;');
+  $pdo->exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;');
   self::migrate($pdo); return $pdo;
  }
  public static function migrate(PDO $p): void {
@@ -207,6 +207,40 @@ class Db {
      edição feita na Teia. O Dom entende os sinônimos em Flow::maxTeia(). */
   if((int)($seedVer?:0)<7){ self::seedTeiaMaxima($p);
    $p->prepare("INSERT OR REPLACE INTO meta(key,value) VALUES('seed_version','7')")->execute(); }
+  /* Base de conhecimento do Dom (19/12/2026): migração v8 só ADICIONA os
+     blocos sensoriais/acessibilidade do manual (espelho, capa, colo,
+     abafador, alergia a produto, secador, água, fios na pele, TDAH,
+     síndrome de Down, baixa visão, corte incompleto, limites de
+     segurança, vídeo, visita prévia, figuras e laudo dispensado);
+     nunca sobrescreve edição feita na Teia nem inventa certificação. */
+  if((int)($seedVer?:0)<8){ self::seedBaseConhecimentoDom($p);
+   $p->prepare("INSERT OR REPLACE INTO meta(key,value) VALUES('seed_version','8')")->execute(); }
+  /* Enquadrar a Teia (19/12/2026): migração v9 redistribui os blocos
+     que ainda estão nas posições-padrão de seed (grade alta de 6
+     colunas, ~3.150px de altura, que escondia metade da rede) numa
+     grade larga de 10 colunas que cabe na tela com o fit-to-view.
+     Bloco arrastado pelo usuário ou personalizado NÃO é movido. */
+  if((int)($seedVer?:0)<9){ self::reorganizarTeia($p);
+   $p->prepare("INSERT OR REPLACE INTO meta(key,value) VALUES('seed_version','9')")->execute(); }
+ }
+ public static function reorganizarTeia(PDO $p): void {
+  $padrao=[];
+  foreach([[60,240],[240,240],[460,240],[700,80],[920,80],[1140,80],[1360,80],
+   [1360,300],[1140,300],[920,300],[700,300],[460,460],[700,560],[920,560],
+   [460,700],[700,700],[920,700],[1140,700],[240,460],[240,80],
+   [60,860],[300,860],[540,860],[780,860],[1020,860],[1260,860],
+   [60,1060],[300,1060],[540,1060],[780,1060],[1020,1060],[1260,1060],
+   [60,1260],[300,1260],[540,1260],[780,1260],[1020,1260],[1260,1260],
+   [60,1460],[300,1460]] as [$x,$y]) $padrao["$x,$y"]=true;
+  for($i=0;$i<23;$i++) $padrao[(60+($i%6)*240).','.(1660+intdiv($i,6)*200)]=true;
+  for($i=0;$i<20;$i++) $padrao[(60+($i%6)*240).','.(2460+intdiv($i,6)*200)]=true;
+  $rows=$p->query('SELECT slug,x,y,COALESCE(custom,0) custom FROM flow_nodes ORDER BY y,x,slug')->fetchAll();
+  $up=$p->prepare('UPDATE flow_nodes SET x=?,y=? WHERE slug=?'); $slot=0;
+  foreach($rows as $r){
+   if((int)$r['custom']===1) continue;
+   $key=((int)round((float)$r['x'])).','.((int)round((float)$r['y']));
+   if(!isset($padrao[$key])) continue; // posição mexida pelo usuário: preserva
+   $up->execute([40+($slot%10)*228,40+intdiv($slot,10)*148,$r['slug']]); $slot++; }
  }
  public static function seedTeiaMaxima(PDO $p): void {
   $opts=[['📅 Agendar atendimento exclusivo','agendar'],['🧩 Acessibilidade','acessibilidade'],['🙋 Falar com humano','humano'],['Ver menu','menu']];
@@ -238,6 +272,34 @@ class Db {
   $st=$p->prepare('INSERT OR IGNORE INTO flow_nodes(slug,type,title,message,options,x,y,passes,clicks) VALUES(?,?,?,?,?,?,?,?,?)');
   $i=0;
   foreach($nodes as $n){ $st->execute([$n[0],$n[1],$n[2],$n[3],json_encode($opts,JSON_UNESCAPED_UNICODE),60+($i%6)*240,1660+intdiv($i,6)*200,4,'{}']); $i++; }
+ }
+ public static function seedBaseConhecimentoDom(PDO $p): void {
+  $opts=[['📅 Agendar atendimento exclusivo','agendar'],['🧩 Acessibilidade','acessibilidade'],['🙋 Falar com humano','humano'],['Ver menu','menu']];
+  $nodes=[
+   ['medo-espelho','acessibilidade','Medo de espelho','Compreendo, {nome}. Registramos a preferência e posicionamos o atendimento de forma a reduzir o contato visual com o espelho, sem movimentos surpresa. No atendimento exclusivo, cada etapa é anunciada antes e pode ser pausada a qualquer momento.'],
+   ['capa-corte','acessibilidade','Não aceita capa','Sem problema, {nome}. Não forçamos o uso da capa: nossa equipe utiliza uma proteção alternativa tolerada pela criança e faz pausas para a limpeza dos fios. Registramos essa preferência para o atendimento exclusivo.'],
+   ['colo-responsavel','acessibilidade','Corte no colo do responsável','O responsável permanece ao lado durante todo o atendimento, {nome}. O corte no colo é avaliado pela equipe quanto à segurança da criança, do responsável e do profissional; sendo seguro, mantemos essa posição, e, caso contrário, utilizamos a cadeira com o responsável junto, segurando a mão da criança.'],
+   ['fone-abafador','acessibilidade','Fone abafador','Pode utilizar o fone abafador, {nome}, especialmente se a criança já estiver habituada a ele. Nossa equipe ajusta o atendimento à compatibilidade com o corte, faz pausas para reposicionar o fone e pode começar somente com a tesoura, em atendimento exclusivo.'],
+   ['alergia-produto','acessibilidade','Alergia a produto','Informe nossa equipe, {nome}, qual produto ou componente causa reação. Dispomos de produtos hipoalergênicos e podemos realizar um teste rápido na pele; nenhum produto é aplicado sem essa confirmação prévia. Em caso de alergia importante, acionamos um atendente humano para avaliar o atendimento com segurança.'],
+   ['medo-secador','acessibilidade','Incômodo com secador','Não utilizamos o secador de surpresa, {nome}. Registramos a preferência e finalizamos sem secador sempre que o corte permitir, com cada etapa anunciada antes no atendimento exclusivo.'],
+   ['agua-cabelo','acessibilidade','Incômodo com água no cabelo','Podemos realizar o atendimento sem lavagem e sem borrifador, {nome}, sempre que o corte permitir. Se for necessário umedecer minimamente, combinamos antes com a criança e com o responsável, sem surpresas.'],
+   ['cabelo-pescoco','acessibilidade','Cabelo no pescoço e na pele','Compreendo, {nome}. Utilizamos proteção alternativa, fazemos pausas frequentes para a limpeza suave dos fios no pescoço e na pele, sempre anunciando o contato antes. Se desejar, traga uma camiseta extra para a troca ao final do atendimento exclusivo.'],
+   ['tdah','acessibilidade','Atendimento com TDAH','Todos são bem-vindos à Dominus, {nome}. Para crianças com TDAH, organizamos o atendimento exclusivo em etapas curtas e previsíveis, com pausas para movimentação, escolhas simples e o responsável ao lado, respeitando o ritmo de cada criança.'],
+   ['sindrome-down','acessibilidade','Síndrome de Down','Todos são bem-vindos à Dominus, {nome}. Atendemos crianças com síndrome de Down de forma individualizada: comunicação calma e clara, etapas anunciadas antes, responsável ao lado e pausas quando necessárias, sem presumir necessidades a partir do diagnóstico.'],
+   ['baixa-visao','acessibilidade','Baixa visão e cegueira','Todos são bem-vindos à Dominus, {nome}. Para clientes com baixa visão ou cegueira, oferecemos orientação verbal clara, aviso antes de cada toque e de cada ferramenta, apoio no deslocamento pela casa e acesso garantido ao cão-guia.'],
+   ['corte-incompleto','acessibilidade','Corte incompleto e cobrança','A segurança e o conforto vêm primeiro, {nome}. Se for necessário pausar ou encerrar antes da conclusão, não há cobrança adicional pelo tempo de adaptação, e nossa equipe alinha com transparência, antes de qualquer pagamento, o valor correspondente ao serviço efetivamente realizado. Podemos reagendar a continuidade sem estresse.'],
+   ['garantia-corte','acessibilidade','Garantia de concluir o corte','Não seria correto garantir a conclusão do corte, {nome}: cada criança reage de uma forma e pode ter dias diferentes. O que asseguramos é o plano de atendimento exclusivo, com apresentação das ferramentas, pausas combinadas e reagendamento sem estresse se não for o momento.'],
+   ['contencao-nao','acessibilidade','Sem contenção ou força','Não seguramos a cabeça, não imobilizamos e não forçamos o atendimento, {nome}. Se não houver estabilidade e segurança, interrompemos o procedimento, afastamos as ferramentas e combinamos uma alternativa, como pausa, visita de adaptação ou atendimento somente com a tesoura.'],
+   ['cortar-dormindo','acessibilidade','Corte durante o sono','Não realizamos o corte com a criança dormindo, {nome}. O atendimento exige condições seguras, participação adequada e a possibilidade de interromper a qualquer momento. Podemos reservar um horário exclusivo em que ela esteja acordada e confortável.'],
+   ['video-tablet','acessibilidade','Vídeo ou tablet durante o corte','Pode trazer o vídeo ou tablet familiar, {nome}, se esse recurso costuma ajudar. Nossa equipe posiciona o aparelho de forma segura, com volume baixo ou fone, e pausa o uso se ele interferir na segurança do procedimento.'],
+   ['visita-previa','acessibilidade','Visita prévia ao ambiente','Será um prazer receber vocês para uma visita prévia, {nome}: a criança conhece o ambiente, a cadeira, o barbeiro e as ferramentas, sem compromisso de cortar no mesmo dia. Reservamos esse momento em atendimento exclusivo, com a casa tranquila.'],
+   ['comunicacao-figuras','acessibilidade','Comunicação por figuras','Com certeza, {nome}. Tragam as figuras ou pictogramas que a criança já utiliza: apresentamos escolhas simples, combinamos os sinais de sim, não e pausa, e não exigimos fala nem contato visual durante o atendimento exclusivo.'],
+   ['laudo-dispensado','acessibilidade','Laudo não exigido','Não exigimos laudo para conversar sobre as necessidades da criança, {nome}. Basta compartilhar as informações práticas que ajudam no atendimento, com privacidade e somente o necessário para organizar o atendimento exclusivo.'],
+   ['formacao-equipe','acessibilidade','Formação da equipe','Nossa equipe é treinada para o atendimento exclusivo e acolhedor de crianças neurodivergentes, {nome}, com respeito ao ritmo de cada criança. Não anunciamos certificações que não estejam documentadas; para detalhes sobre a formação da equipe, um atendente humano pode informar com precisão.'],
+  ];
+  $st=$p->prepare('INSERT OR IGNORE INTO flow_nodes(slug,type,title,message,options,x,y,passes,clicks) VALUES(?,?,?,?,?,?,?,?,?)');
+  $i=0;
+  foreach($nodes as $n){ $st->execute([$n[0],$n[1],$n[2],$n[3],json_encode($opts,JSON_UNESCAPED_UNICODE),60+($i%6)*240,2460+intdiv($i,6)*200,4,'{}']); $i++; }
  }
  public static function seedTeiaGrande(PDO $p): void {
   if((int)$p->query('SELECT COUNT(*) FROM drinks')->fetchColumn()===0){

@@ -124,21 +124,22 @@ class Extras {
  public static function dispatchReminders(PDO $p,?int $now=null): int {
   $n=0;
   foreach(self::dueReminders($p,$now) as $r){
+   // reivindica atomicamente: disparo concorrente não duplica o aviso
+   $claim=$p->prepare("UPDATE reminders SET status='enviado',sent_at=? WHERE id=? AND status='pendente'");
+   $claim->execute([date('c'),$r['id']]); if($claim->rowCount()===0) continue;
    $bq=$p->prepare('SELECT name FROM barbers WHERE id=?');$bq->execute([(int)$r['barber_id']]);
    $msg='🔔 Lembrete Dominus, '.$r['name'].'! Faltam cerca de '.$r['minutes_before']
     .' minutos para o seu horário: hoje às '.$r['time'].' com '.$bq->fetchColumn()
     .' (código '.$r['code'].'). Recomendamos chegar cinco minutos antes; o café é cortesia da casa. ☕ (aviso demonstrativo no sistema)';
    $p->prepare('INSERT INTO notifications(phone,name,type,message,created_at) VALUES(?,?,?,?,?)')
     ->execute([$r['phone'],$r['name'],'lembrete',$msg,date('c')]);
-   $p->prepare("UPDATE reminders SET status='enviado',sent_at=? WHERE id=? AND status='pendente'")
-    ->execute([date('c'),$r['id']]);
    $n++; }
   return $n; }
  public static function report(PDO $p,?string $today=null): array {
   $today=$today?:self::todayRecife();
   $since=date('Y-m-d',strtotime($today.' -13 days'));
   $rev=(float)$p->query("SELECT COALESCE(SUM(price),0) FROM appointments WHERE status='confirmado'")->fetchColumn();
-  $sales=(float)$p->query('SELECT COALESCE(SUM(total),0) FROM orders')->fetchColumn();
+  $sales=(float)$p->query("SELECT COALESCE(SUM(total),0) FROM orders WHERE COALESCE(status,'separando')<>'cancelado'")->fetchColumn();
   $n=(int)$p->query("SELECT COUNT(*) FROM appointments WHERE status='confirmado'")->fetchColumn();
   $bd=$p->prepare("SELECT date,COALESCE(SUM(price),0) v,COUNT(*) c FROM appointments
    WHERE status='confirmado' AND date>=? AND date<=? GROUP BY date ORDER BY date");
@@ -168,7 +169,8 @@ class Extras {
  public static function rateLimit(PDO $p,string $bucket,int $limit,int $window=60,?int $now=null): bool {
   $now=$now?:time(); $key=hash('sha256',$bucket);
   $p->exec('BEGIN IMMEDIATE');
-  try{ $q=$p->prepare('SELECT hits,window_start FROM rate_limits WHERE bucket=?');$q->execute([$key]);$r=$q->fetch();
+  try{ $p->prepare('DELETE FROM rate_limits WHERE window_start<?')->execute([$now-86400]);
+   $q=$p->prepare('SELECT hits,window_start FROM rate_limits WHERE bucket=?');$q->execute([$key]);$r=$q->fetch();
    if(!$r||$now-(int)$r['window_start']>=$window){ $p->prepare('INSERT INTO rate_limits(bucket,hits,window_start) VALUES(?,1,?) ON CONFLICT(bucket) DO UPDATE SET hits=1,window_start=excluded.window_start')->execute([$key,$now]); $ok=true; }
    elseif((int)$r['hits']>=$limit){ $ok=false; }
    else{ $p->prepare('UPDATE rate_limits SET hits=hits+1 WHERE bucket=?')->execute([$key]); $ok=true; }
@@ -199,4 +201,164 @@ class Extras {
     $i+=$total; }
    return 'RIFF'.pack('V',4+strlen($chunks)).'WEBP'.$chunks; }
   return $bin; }
+
+ /* Validação estrutural da Teia: destinos, órfãos, gatilhos duplicados,
+    ciclos de si mesmo e blocos sem saída. Não altera nada; só reporta.
+    Ações conhecidas = tudo que Flow::choice/handle sabe executar. */
+ public static function teiaKnownAction(string $v): bool {
+  static $known=['menu','agendar','cortes','quiz','loja','clube','bebidas','bebidas_cardapio',
+   'acessibilidade','crianca_neuro','horario_calmo','pagamento','estacionamento','wifi',
+   'acompanhante','atraso','primeira_vez','alergia','crianca_corte','fila_info','horarios_livres',
+   'catalogo_oferta','humano','avaliacao','indicacao','indicacao_usar','cancelar_menu',
+   'remarcar_menu','cancelar_so','fila','lembrete','dia','barber_step','confirm_yes','day_back',
+   'club_join','club_use','club_use_booking','club_no_credit'];
+  if(in_array($v,$known,true)) return true;
+  foreach(['node:','cut:','service:','barber:','day:','time:','product:','drink:','stars:',
+           'quiz_len:','quiz_maint:','quiz_style:','lembrete:'] as $pre)
+   if(str_starts_with($v,$pre)&&strlen($v)>strlen($pre)) return true;
+  return false; }
+ public static function validateTeia(array $nodes): array {
+  $issues=[];$slugs=[];$incoming=[];$triggers=[];
+  foreach($nodes as $n) $slugs[(string)$n['slug']]=true;
+  foreach($nodes as $n){
+   $slug=(string)$n['slug'];
+   $opts=json_decode((string)($n['options']??'[]'),true);
+   if(!is_array($opts)) $opts=[];
+   /* blocos do sistema cujas opções nascem no código (serviços, barbeiros,
+      dias, horários, produtos): sem opções gravadas não é defeito.
+      'inicio' é o marcador de entrada, sem mensagem própria. */
+   $dynamic=['inicio','boasvindas','agendar','barbeiro','dia','horario','combo',
+    'confirmar','loja','clube','avaliacao','bebidas-cardapio'];
+   if(trim((string)($n['message']??''))===''&&$slug!=='inicio')
+    $issues[]=['slug'=>$slug,'kind'=>'mensagem-vazia','message'=>'Bloco sem mensagem do Dom.'];
+   if(count($opts)===0&&!in_array($slug,$dynamic,true))
+    $issues[]=['slug'=>$slug,'kind'=>'sem-saida','message'=>'Bloco sem opções de saída: o cliente fica sem próximo passo.'];
+   foreach($opts as $o){
+    $dest=(string)($o[1]??'');
+    if($dest==='node:'.$slug)
+     $issues[]=['slug'=>$slug,'kind'=>'ciclo-proprio','message'=>'Opção aponta para o próprio bloco (ciclo sem saída).'];
+    elseif(str_starts_with($dest,'node:')){
+     $to=substr($dest,5); $incoming[$to]=($incoming[$to]??0)+1;
+     if(!isset($slugs[$to]))
+      $issues[]=['slug'=>$slug,'kind'=>'destino-inexistente','message'=>'Opção aponta para bloco inexistente: '.$dest];
+    } elseif(!self::teiaKnownAction($dest))
+     $issues[]=['slug'=>$slug,'kind'=>'destino-desconhecido','message'=>'Destino que o Dom não sabe executar: '.$dest];
+   }
+   if(!empty($n['custom'])){
+    foreach(array_filter(array_map('trim',explode(',',(string)($n['keywords']??'')))) as $kw){
+     $k=Flow::normalizeText($kw);
+     if(mb_strlen($k)<4)
+      $issues[]=['slug'=>$slug,'kind'=>'gatilho-curto','message'=>'Palavra-gatilho curta demais (mín. 4 letras): '.$kw];
+     elseif(isset($triggers[$k])&&$triggers[$k]!==$slug)
+      $issues[]=['slug'=>$slug,'kind'=>'gatilho-duplicado','message'=>'Gatilho "'.$kw.'" já usado pelo bloco '.$triggers[$k].'.'];
+     else $triggers[$k]=$slug;
+    }
+   }
+  }
+  foreach($nodes as $n){
+   if(empty($n['custom'])) continue;
+   $slug=(string)$n['slug'];
+   $hasTrigger=false;
+   foreach(array_filter(array_map('trim',explode(',',(string)($n['keywords']??'')))) as $kw)
+    if(mb_strlen(Flow::normalizeText($kw))>=4) $hasTrigger=true;
+   if(empty($incoming[$slug])&&!$hasTrigger)
+    $issues[]=['slug'=>$slug,'kind'=>'orfao','message'=>'Bloco criado sem entrada: nenhuma opção aponta para ele e não há gatilho válido.'];
+  }
+  return $issues; }
+
+ /* Restauração integral da Teia (auditoria final v6).
+    Valida o snapshot INTEIRO antes de tocar no banco: qualquer bloco
+    malformado, slug duplicado, destino inexistente/desconhecido, ciclo
+    próprio ou gatilho duplicado aborta sem alterar nada.
+    Na transação: estado atual vira versão (reversível), blocos
+    personalizados criados depois do snapshot são removidos, e todos os
+    campos do snapshot são reaplicados (tipo, título, mensagem, opções,
+    gatilhos, posição, custom, passes, clicks). Blocos permanentes
+    (custom=0) ausentes de snapshot antigo são PRESERVADOS: são da casa/
+    migração e apagá-los quebraria intenções nativas do Dom. */
+ public static function normalizeTeiaSnapshot($snap, array $permanentSlugs=[]): array {
+  if(!is_array($snap)||$snap===[]||count($snap)>500)
+   throw new \InvalidArgumentException('Snapshot inválido ou vazio.');
+  $out=[];$seen=[];$triggers=[];
+  foreach($snap as $n){
+   if(!is_array($n)) throw new \InvalidArgumentException('Snapshot com bloco malformado.');
+   $slug=mb_strtolower(trim((string)($n['slug']??'')));
+   if(!preg_match('/^[a-z0-9][a-z0-9_-]{0,60}$/',$slug))
+    throw new \InvalidArgumentException('Snapshot com slug inválido: '.$slug);
+   if(isset($seen[$slug])) throw new \InvalidArgumentException('Snapshot com slug duplicado: '.$slug);
+   $seen[$slug]=true;
+   $message=$n['message']??null;
+   if(!is_string($message)||mb_strlen($message)>2000||(trim($message)===''&&$slug!=='inicio'))
+    throw new \InvalidArgumentException('Snapshot com mensagem inválida no bloco '.$slug.'.');
+   $opts=$n['options']??'[]';
+   if(is_string($opts)){ $opts=json_decode($opts,true); }
+   if(!is_array($opts)||count($opts)>20)
+    throw new \InvalidArgumentException('Snapshot com opções inválidas no bloco '.$slug.'.');
+   $cleanOpts=[];
+   foreach($opts as $o){
+    if(!is_array($o)||count($o)<2||!is_string($o[0])||!is_string($o[1])
+       ||trim($o[0])===''||mb_strlen($o[0])>120||!preg_match('/^[a-z0-9_:\/-]{1,80}$/i',$o[1]))
+     throw new \InvalidArgumentException('Snapshot com opção malformada no bloco '.$slug.'.');
+    if($o[1]==='node:'.$slug)
+     throw new \InvalidArgumentException('Snapshot com ciclo próprio no bloco '.$slug.'.');
+    if(!self::teiaKnownAction($o[1]))
+     throw new \InvalidArgumentException('Snapshot com destino desconhecido no bloco '.$slug.': '.$o[1]);
+    $cleanOpts[]=[trim($o[0]),$o[1]]; }
+   $keywords=mb_substr(trim((string)($n['keywords']??'')),0,300);
+   $custom=!empty($n['custom'])?1:0;
+   if($custom&&$keywords!==''){
+    foreach(array_filter(array_map('trim',explode(',',$keywords))) as $kw){
+     $k=Flow::normalizeText($kw);
+     if(mb_strlen($k)<4)
+      throw new \InvalidArgumentException('Snapshot com gatilho curto demais no bloco '.$slug.': '.$kw);
+     if(isset($triggers[$k])&&$triggers[$k]!==$slug)
+      throw new \InvalidArgumentException('Snapshot com gatilho duplicado: '.$kw);
+     $triggers[$k]=$slug; } }
+   $num=function($v,$def,$min,$max){ return is_numeric($v)?max($min,min($max,(float)$v)):$def; };
+   /* clicks é JSON texto {opção:cliques}; drops é contador inteiro */
+   $clicks=$n['clicks']??'{}';
+   if(is_string($clicks)) $clicks=json_decode($clicks,true);
+   if(!is_array($clicks)) throw new \InvalidArgumentException('Snapshot com cliques inválidos no bloco '.$slug.'.');
+   $cleanClicks=[];
+   foreach($clicks as $ck=>$cv){ if(!is_numeric($cv)||(int)$cv<0)
+     throw new \InvalidArgumentException('Snapshot com cliques inválidos no bloco '.$slug.'.');
+    $cleanClicks[mb_substr((string)$ck,0,80)]=(int)$cv; }
+   $out[]=['slug'=>$slug,
+    'type'=>preg_match('/^[a-z0-9_-]{1,30}$/',(string)($n['type']??''))?(string)$n['type']:'conversa',
+    'title'=>mb_substr(trim((string)($n['title']??''))?:$slug,0,80),
+    'message'=>$message,'options'=>json_encode($cleanOpts,JSON_UNESCAPED_UNICODE),
+    'x'=>$num($n['x']??null,120,-200,3000),'y'=>$num($n['y']??null,120,-200,2600),
+    'passes'=>(int)$num($n['passes']??null,0,0,100000000),
+    'clicks'=>json_encode($cleanClicks,JSON_UNESCAPED_UNICODE),
+    'drops'=>(int)$num($n['drops']??null,0,0,100000000),
+    'keywords'=>$keywords,'custom'=>$custom]; }
+  /* destinos node: precisam existir no snapshot ou ser bloco permanente atual */
+  foreach($out as $n) foreach(json_decode($n['options'],true) as $o){
+   if(str_starts_with($o[1],'node:')){ $to=substr($o[1],5);
+    if(!isset($seen[$to])&&!in_array($to,$permanentSlugs,true))
+     throw new \InvalidArgumentException('Snapshot aponta para bloco inexistente: '.$o[1]); } }
+  return $out; }
+ public static function restoreTeiaSnapshot(PDO $p,$snap,string $label): array {
+  $permanent=$p->query('SELECT slug FROM flow_nodes WHERE COALESCE(custom,0)=0')->fetchAll(PDO::FETCH_COLUMN);
+  $nodes=self::normalizeTeiaSnapshot($snap,$permanent); // valida ANTES de escrever
+  $slugs=array_column($nodes,'slug');
+  $p->exec('BEGIN IMMEDIATE');
+  try{
+   $current=$p->query('SELECT * FROM flow_nodes')->fetchAll();
+   $p->prepare('INSERT INTO flow_versions(label,snapshot,created_at) VALUES(?,?,?)')
+    ->execute([$label,json_encode($current,JSON_UNESCAPED_UNICODE),date('c')]);
+   $removed=0;
+   foreach($current as $c){
+    if(!empty($c['custom'])&&!in_array($c['slug'],$slugs,true)){
+     $p->prepare('DELETE FROM flow_nodes WHERE slug=? AND custom=1')->execute([$c['slug']]); $removed++; } }
+   $up=$p->prepare('INSERT INTO flow_nodes(slug,type,title,message,options,x,y,passes,clicks,drops,keywords,custom)
+    VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
+    ON CONFLICT(slug) DO UPDATE SET type=excluded.type,title=excluded.title,message=excluded.message,
+     options=excluded.options,x=excluded.x,y=excluded.y,passes=excluded.passes,clicks=excluded.clicks,
+     drops=excluded.drops,keywords=excluded.keywords,custom=excluded.custom');
+   foreach($nodes as $n) $up->execute([$n['slug'],$n['type'],$n['title'],$n['message'],$n['options'],
+    $n['x'],$n['y'],$n['passes'],$n['clicks'],$n['drops'],$n['keywords'],$n['custom']]);
+   $p->exec('COMMIT');
+   return ['restored'=>count($nodes),'removed_custom'=>$removed];
+  }catch(\Throwable $e){ $p->exec('ROLLBACK'); throw $e; } }
 }

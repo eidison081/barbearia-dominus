@@ -18,7 +18,8 @@
 (function(){
 'use strict';
 var POSES=['acenar','apontar','comemorar','joinha','pensar','dormir'];
-var reduced=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
+var mq=window.matchMedia?matchMedia('(prefers-reduced-motion: reduce)'):null;
+var reduced=!!(mq&&mq.matches);
 var state={pose:'acenar',mode:'idle',token:0};
 var EASE='cubic-bezier(.37,0,.63,1)'; /* seno: entra e sai macio */
 function smooth(frames){return frames.map(function(fr,i){
@@ -129,7 +130,7 @@ function crossfade(p,token){
         if(t.fade===a)t.fade=null;
       };
     };
-    if(t.over.decode){t.over.decode().then(start).catch(start);}else start();
+    if(t.over.decode){t.over.decode().then(start).catch(function(){});}else start();
   });
 }
 var MOVES={
@@ -213,7 +214,7 @@ function scheduleIdle(){
       });
       /* próximo idle só depois deste terminar, se nada interromper */
       idleTimer=setTimeout(function(){if(token===state.token&&state.mode==='idle')scheduleIdle();},1900);
-    }else scheduleIdle();
+    }else if(chat&&!chat.hidden)scheduleIdle(); /* fechado: para; abrir o chat reage e retoma */
   },2400+Math.random()*2600);
 }
 function armSleep(){clearTimeout(sleepTimer);sleepTimer=setTimeout(function(){react('dormir');},75000);}
@@ -552,5 +553,18 @@ function debugAnimations(){var out={pose:{},respiracao:rigBreath.length,ritmo:br
   Object.keys(rigWrap).forEach(function(k){out.pose[k]=rigWrap[k].getAnimations().length;});
   var big=document.querySelector('#dom-big');out.big=big?big.getAnimations().length:0;return out;}
 window.DomAnim={react:react,point:point,wake:wake,armSleep:armSleep,state:function(){return{pose:state.pose,mode:state.mode};},debugAnimations:debugAnimations,init:init};
+/* preferência de movimento muda com a página aberta: respeita na hora */
+if(mq&&mq.addEventListener)mq.addEventListener('change',function(e){
+  reduced=e.matches;
+  if(reduced){clearTimeout(idleTimer);cancelBody();
+    breathAnims.forEach(function(a){try{a.cancel();}catch(err){}});breathAnims=[];breathSlow=null;
+    rigClear();rigBreath.forEach(function(a){try{a.cancel();}catch(err){}});rigBreath=[];breathDur=0;}
+  else{breathe();rigBreathe();scheduleIdle();}
+});
+/* aba oculta: respiração pausa (sem gastar bateria/compositor à toa) */
+document.addEventListener('visibilitychange',function(){
+  var all=breathAnims.concat(rigBreath);
+  all.forEach(function(a){try{document.hidden?a.pause():a.play();}catch(e){}});
+});
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
 })();
