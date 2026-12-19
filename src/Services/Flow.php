@@ -403,9 +403,38 @@ class Flow {
   return null; }
  private function serviceName(int $id): string { $s=$this->p->prepare('SELECT name FROM services WHERE id=?');$s->execute([$id]);return (string)$s->fetchColumn(); }
  private function barberOpts(): array { return array_map(fn($b)=>['label'=>'💈 '.$b['name'].' ⭐'.$b['rating'],'value'=>'barber:'.$b['id']],$this->barbers()); }
- private function out(array $msgs,array $options,array $st,string $pose): array {
+ private function out(array $msgs,array $options,array $st,string $pose,array $actions=[]): array {
   $options=array_map(fn($o)=>is_array($o)&&isset($o['label'])?$o:['label'=>$o[0],'value'=>$o[1]],$options);
-  return ['messages'=>$msgs,'options'=>$options,'state'=>$st,'pose'=>$pose,'visited'=>$this->visited];
+  return ['messages'=>$msgs,'options'=>$options,'state'=>$st,'pose'=>$pose,'visited'=>$this->visited,'actions'=>$actions];
+ }
+ /* Resumo WhatsApp click-to-chat: montado no backend, a partir do agendamento
+    gravado (nunca de valores do navegador). Número só do config.php central;
+    NÃO é envio automático nem WhatsApp Cloud API — o cliente ainda pressiona
+    enviar no WhatsApp. Retorna null se o número configurado for inválido. */
+ public function whatsappSummaryAction(int $appointmentId): ?array {
+  $q=$this->p->prepare("SELECT a.code,a.client_name,a.date,a.time,a.price,
+    s.name service_name,ct.name cut_name,b.name barber_name
+    FROM appointments a JOIN services s ON s.id=a.service_id
+    LEFT JOIN cuts ct ON ct.id=a.cut_id JOIN barbers b ON b.id=a.barber_id
+    WHERE a.id=? AND a.status='confirmado'");
+  $q->execute([$appointmentId]); $a=$q->fetch(); if(!$a) return null;
+  $cfg=require dirname(__DIR__,2).'/config.php';
+  $number=preg_replace('/\D/','',(string)($cfg['whatsapp']??''));
+  if(!preg_match('/^[1-9][0-9]{9,14}$/',$number)) return null;
+  $weekday=$this->weekday(strtotime($a['date']));
+  $lines=['Olá! Acabei de agendar na Barbearia Dominus pelo Dom. 💈','',
+   'Nome: '.$a['client_name'],
+   'Serviço: '.$a['service_name']];
+  if(!empty($a['cut_name'])) $lines[]='Corte: '.$a['cut_name'];
+  $lines[]='Barbeiro: '.$a['barber_name'];
+  $lines[]='Data: '.ucfirst($weekday).', '.date('d/m/Y',strtotime($a['date']));
+  $lines[]='Horário: '.$a['time'];
+  $lines[]='Valor: R$ '.number_format((float)$a['price'],2,',','.');
+  $lines[]='Código do agendamento: '.$a['code'];
+  $text=implode("\n",$lines);
+  return ['type'=>'whatsapp','label'=>'ENVIAR RESUMO PELO WHATSAPP',
+   'url'=>'https://wa.me/'.$number.'?text='.rawurlencode($text),
+   'summary'=>$text,'code'=>$a['code']];
  }
  private function choice(array $st,string $choice,string $step): array {
   $msgs=[];
@@ -685,7 +714,10 @@ class Flow {
    $msgs=['Remarcado, '.($st['name']??'campeão').'! ✅ '.$st['service_name'].' com '.$barberName.', '
     .$st['when'].'. Código continua '.$old['code'].'.'];
    if($notified) $msgs[]='A vaga antiga foi avisada pra '.$notified['name'].', da fila de espera. 🔔';
-   return $this->out($msgs,$this->opts('menu'),$st,'comemorar'); }
+   $wa=$this->whatsappSummaryAction($id); $actions=[];
+   if($wa){ $actions[]=$wa;
+    $msgs[]='Quer mandar o resumo pra barbearia? Toca em ENVIAR RESUMO PELO WHATSAPP: o WhatsApp abre com a mensagem pronta — é só pressionar enviar lá.'; }
+   return $this->out($msgs,$this->opts('menu'),$st,'comemorar',$actions); }
   $cutId=null;
   if(!empty($st['cut_id'])){ $cq=$this->p->prepare('SELECT id,name FROM cuts WHERE id=?');$cq->execute([(int)$st['cut_id']]);$cut=$cq->fetch();
    if($cut){ $cutId=(int)$cut['id']; $st['cut_name']=$cut['name']; $st['service_name']='Corte '.$cut['name']; } }
@@ -756,7 +788,10 @@ class Flow {
   $opts=[['🔔 Me lembra antes da vaga','lembrete'],['🥤 Bebida pra visita','bebidas'],['Voltar ao menu','menu']];
   if($prod){ $msgs[]='Dom vendedor aqui 😎 Pra manter esse '.($st['cut_name']??'corte').' na régua, leva '.$prod['name'].' por R$ '.number_format($prod['price'],2,',','.').'? Separo pra ti retirar no dia.';
    array_unshift($opts,['🛍️ Quero '.$prod['name'],'product:'.$prod['id']]); }
-  return $this->out($msgs,$opts,$st,'comemorar'); }
+  $wa=$this->whatsappSummaryAction((int)$apptId); $actions=[];
+  if($wa){ $actions[]=$wa;
+   $msgs[]='Quer mandar o resumo pra barbearia? Toca em ENVIAR RESUMO PELO WHATSAPP: o WhatsApp abre com a mensagem pronta — é só pressionar enviar lá.'; }
+  return $this->out($msgs,$opts,$st,'comemorar',$actions); }
  private function tag(array $st,string $tag): void { if(empty($st['phone']))return;
   $c=$this->clientByPhone($st['phone']); if(!$c)return; $tags=array_filter(explode(',',$c['tags'])); if(!in_array($tag,$tags))$tags[]=$tag;
   $this->p->prepare('UPDATE clients SET tags=? WHERE phone=?')->execute([implode(',',$tags),$st['phone']]); }

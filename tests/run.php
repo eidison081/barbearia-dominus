@@ -419,4 +419,56 @@ ok(str_contains($idx,'checkout_key')&&str_contains($idx,'changeQty')&&str_contai
 ok(str_contains($idx,'rateLimit')&&str_contains($idx,'cookie_secure')&&str_contains($idx,'stripImageMetadata'),'segurança: rate limit, cookie seguro e foto sem metadados');
 ok(str_contains($chat,'sending')&&str_contains($chat,'Escape')&&str_contains($chat,'aria-expanded'),'chat sem envio duplicado e acessível por teclado');
 
+// WhatsApp click-to-chat: resumo só após agendamento real, dados do banco
+$cfgWa=require __DIR__.'/../config.php';
+$cutWa=$p->query("SELECT * FROM cuts WHERE slug='taper-fade'")->fetch();
+$barberWa=$p->query("SELECT * FROM barbers WHERE id=3")->fetch();
+$dayWa=null;$timeWa=null;
+for($i=1;$i<=20&&!$dayWa;$i++){ $d=date('Y-m-d',strtotime("+$i days"));
+ if(date('w',strtotime($d))==='0')continue;
+ foreach(['09:00','10:00','11:00','13:00','14:00','15:00','16:00','17:00','18:00','19:00'] as $t)
+  if(!Extras::overlaps($p,3,$d,$t,(int)$cutWa['duration'])){$dayWa=$d;$timeWa=$t;break;} }
+$stWa=['name'=>'Ana & Bia','phone'=>'81955554444','step'=>'confirm','service_id'=>1,
+ 'service_name'=>'Corte '.$cutWa['name'],'cut_id'=>(int)$cutWa['id'],'cut_name'=>$cutWa['name'],
+ 'cut_slug'=>$cutWa['slug'],'barber_id'=>3,'barber_name'=>$barberWa['name'],'date'=>$dayWa,'time'=>$timeWa];
+$r=$f->handle(array_merge($stWa,['step'=>'time']),'','time:'.$timeWa);
+ok(empty($r['actions']),'WhatsApp: resumo não aparece antes de confirmar');
+$countWa=(int)$p->query('SELECT COUNT(*) FROM appointments')->fetchColumn();
+$r=$f->handle($stWa,'','confirm_yes');
+$wa=$r['actions'][0]??null;
+ok($wa&&($wa['label']??'')==='ENVIAR RESUMO PELO WHATSAPP','WhatsApp: botão após agendamento válido');
+$rowWa=$p->prepare('SELECT * FROM appointments WHERE code=?');$rowWa->execute([$wa['code']??'']);$rowWa=$rowWa->fetch();
+ok($rowWa&&$rowWa['client_name']==='Ana & Bia'&&$rowWa['date']===$dayWa&&$rowWa['time']===$timeWa
+ &&(int)$rowWa['cut_id']===(int)$cutWa['id']&&(int)$rowWa['barber_id']===3,'WhatsApp: código corresponde ao agendamento gravado');
+parse_str((string)parse_url($wa['url']??'',PHP_URL_QUERY),$qsWa); $txtWa=$qsWa['text']??'';
+ok(str_contains($txtWa,'Nome: Ana & Bia')&&str_contains($txtWa,'Serviço: Corte')
+ &&str_contains($txtWa,'Corte: '.$cutWa['name'])&&str_contains($txtWa,'Barbeiro: '.$barberWa['name'])
+ &&str_contains($txtWa,date('d/m/Y',strtotime($dayWa)))&&str_contains($txtWa,'Horário: '.$timeWa)
+ &&str_contains($txtWa,'Valor: R$ '.number_format((float)$rowWa['price'],2,',','.'))
+ &&str_contains($txtWa,'Código do agendamento: '.$rowWa['code']),'WhatsApp: resumo com serviço, corte, barbeiro, data, hora e valor do banco');
+ok(str_starts_with($wa['url']??'','https://wa.me/'.$cfgWa['whatsapp'].'?text=')
+ &&str_contains($wa['url'],'%0A')&&str_contains($wa['url'],'%26')&&!str_contains($wa['url'],' '),
+ 'WhatsApp: número do config.php e mensagem codificada');
+ok(str_contains(implode(' ',$r['messages']),'pressionar enviar'),'WhatsApp: avisa que cliente ainda pressiona enviar');
+$rDup=$f->handle($stWa,'','confirm_yes');
+ok(empty($rDup['actions'])&&(int)$p->query('SELECT COUNT(*) FROM appointments')->fetchColumn()===$countWa+1,
+ 'WhatsApp: repetir confirmação não duplica reserva nem gera resumo');
+$sundayWa=date('Y-m-d',strtotime('next sunday'));
+$rBad=$f->handle(array_merge($stWa,['date'=>$sundayWa,'time'=>'10:00']),'','confirm_yes');
+ok(empty($rBad['actions']),'WhatsApp: agendamento recusado não gera link');
+$flowSrc=file_get_contents(__DIR__.'/../src/Services/Flow.php');
+ok(!str_contains($flowSrc,$cfgWa['whatsapp'])&&str_contains($flowSrc,"require dirname(__DIR__,2).'/config.php'"),
+ 'WhatsApp: número centralizado, sem número espalhado no Flow');
+ok(str_contains($chat,'whatsapp-summary')&&str_contains($chat,"link.target='_blank'")
+ &&str_contains($chat,"link.rel='noopener noreferrer'"),'WhatsApp: chat abre nova aba com rel seguro');
+// Teia: bloco excluído não executa mais
+$p->prepare("INSERT INTO flow_nodes(slug,type,title,message,options,x,y,keywords,custom) VALUES('promo-relampago','conversa','Promo','Promo relâmpago ativa!',?,10,10,'promo relampago dominus',1)")
+ ->execute([json_encode([['Menu','menu']])]);
+$r=$f->handle(['name'=>'Ana','step'=>'menu'],'tem promo relampago dominus?','');
+ok(str_contains(implode(' ',$r['messages']),'Promo relâmpago ativa'),'Teia: bloco personalizado executa por gatilho sem acento');
+$p->prepare("DELETE FROM flow_nodes WHERE slug='promo-relampago' AND custom=1")->execute();
+$r=$f->handle(['name'=>'Ana','step'=>'menu'],'tem promo relampago dominus?','');
+ok(!str_contains(implode(' ',$r['messages']),'Promo relâmpago ativa'),'Teia: bloco excluído não executa mais');
+
+
 echo "\n$pass passaram, $fail falharam\n";exit($fail?1:0);

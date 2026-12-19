@@ -117,3 +117,31 @@ demonstração. Correções e evoluções reais:
 - UX/acessibilidade: skip-link, chat sem envio duplicado, Escape fecha e
   devolve foco, `aria-expanded`, feedback de salvamento e tabelas roláveis.
 Suíte: `php tests/run.php` — 172 testes.
+
+## WhatsApp: Dom no site × click-to-chat (19/12/2026)
+- **Conversa do Dom dentro do site**: agendamento, cancelamento/remarcação,
+  Clube, loja, bebidas e lembrete acontecem no fluxo do Dom e gravam no
+  banco (PDO/SQLite). É essa conversa que o professor testa em `/fluxo`.
+- **Transferência pro WhatsApp (click-to-chat)**: depois que o agendamento é
+  criado e confirmado pelo backend — e só então — o Dom mostra o botão
+  **ENVIAR RESUMO PELO WHATSAPP**. O link é
+  `https://wa.me/NUMERO?text=MENSAGEM`, montado no servidor a partir do
+  agendamento gravado (nome, serviço, corte, barbeiro, data, horário, valor
+  final e código), abre em nova aba com a mensagem pronta e o cliente ainda
+  precisa pressionar enviar no WhatsApp. Remarcação confirmada também gera
+  o resumo atualizado. Erro/horário recusado não gera botão, e repetir a
+  confirmação não duplica a reserva.
+- **API oficial (WhatsApp Cloud API)**: não implementada. Nada é enviado
+  automaticamente; não há webhook, token nem disparo pelo servidor.
+- O número é **demonstrativo** e fica centralizado em `config.php`
+  (`'whatsapp'`) — trocar ali troca página, rodapé e resumo do Dom.
+
+### Roteiro rápido pro avaliador (agendamento + WhatsApp)
+1. Abre `/fluxo` (ou clica em **Falar com o Dom**), diz teu nome e WhatsApp.
+2. Digita **"quero um taper fade sábado de manhã"** (ou escolhe no catálogo/quiz).
+3. Escolhe barbeiro e um horário livre real; confere o valor fechado.
+4. Toca em **✅ Confirmar** — o Dom gera o código do agendamento.
+5. Toca em **ENVIAR RESUMO PELO WHATSAPP**: o WhatsApp abre em nova aba com
+   nome, serviço, corte, barbeiro, data, horário, valor e código já escritos.
+   (Na demo o número é fictício; em produção, basta trocar em `config.php`.)
+Suíte: `php tests/run.php` — 184 testes.
