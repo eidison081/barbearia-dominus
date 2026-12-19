@@ -232,9 +232,175 @@ class Flow {
   return mb_convert_case(mb_strtolower($t),MB_CASE_TITLE,'UTF-8');
  }
 
+
+ /* ===== Teia máxima (19/12/2026): intenções, sinônimos e contexto =====
+    O Dom é determinístico (sem IA externa): entende o máximo de formas de
+    dizer a mesma coisa, guarda o contexto (criança, sensibilidade a barulho/
+    toque etc.) e responde em tom formal de luxo, em qualquer etapa da
+    conversa — inclusive quando esperava nome ou WhatsApp. */
+ private function parseWhen(array $st,string $n): array {
+  if(preg_match('/depois de amanha/',$n)) $st['date']=date('Y-m-d',strtotime('+2 days'));
+  elseif(preg_match('/\bamanha\b/',$n)) $st['date']=date('Y-m-d',strtotime('+1 day'));
+  elseif(preg_match('/\bhoje\b|\bagora\b/',$n)) $st['date']=date('Y-m-d');
+  elseif(preg_match('/semana que vem|proxima semana/',$n)) $st['date']=date('Y-m-d',strtotime('+7 days'));
+  else { $days=['segunda'=>1,'terca'=>2,'quarta'=>3,'quinta'=>4,'sexta'=>5,'sabado'=>6];
+   foreach($days as $d=>$w) if(preg_match('/\b'.$d.'\b/',$n)){
+    $diff=($w-(int)date('w')+7)%7; if($diff===0)$diff=7;
+    $st['date']=date('Y-m-d',strtotime("+$diff days")); break; } }
+  if(isset($st['date'])&&date('w',strtotime($st['date']))==='0')
+   $st['date']=date('Y-m-d',strtotime($st['date'].' +1 day'));
+  if(preg_match('/\bmanha\b|cedo|primeiro horario/',$n)) $st['pref']='manha';
+  elseif(preg_match('/\btarde\b/',$n)) $st['pref']='tarde';
+  elseif(preg_match('/\bnoite\b|fim do dia|ultimo horario/',$n)) $st['pref']='tarde';
+  if(preg_match('/\b(?:as|a)\s*(\d{1,2})(?:h|:00)?\b/',$n,$m)){
+   $h=(int)$m[1]; if($h>=9&&$h<=19&&$h!==12) $st['pref']=$h<12?'manha':'tarde'; }
+  return $st; }
+ private function childName(string $raw,string $n): ?string {
+  $stop=['crianca','autista','neurodivergente','muito','bem','um','uma','o','a','de','anos','ano'];
+  foreach(['/(?i:tenho) (?:o |a )?([A-ZÀ-Ú][a-zà-ú]+)/u','/(?i:meu filho) (?:se chama |é |e )?([A-ZÀ-Ú][a-zà-ú]+)/u',
+           '/(?i:minha filha) (?:se chama |é |e )?([A-ZÀ-Ú][a-zà-ú]+)/u','/criança chamada ([A-ZÀ-Ú][a-zà-ú]+)/u',
+           '/nome (?:dele|dela) é ([A-ZÀ-Ú][a-zà-ú]+)/u'] as $re)
+   if(preg_match($re,$raw,$m)&&!in_array(self::normalizeText($m[1]),$stop,true)) return $m[1];
+  return null; }
+ private function sensoryContext(array $st,string $raw,string $n): array {
+  $flags=[];
+  if(preg_match('/barulho|ruido|maquina|secador|som alto|musica alta|nao suporta som|odeia som/',$n)) $flags[]='sensibilidade a barulho';
+  if(preg_match('/tocando|toque|encostar|mao na cabeca|nao gosta que toque|nao suporta toque|contato fisico/',$n)) $flags[]='sensibilidade ao toque';
+  if(preg_match('/muita gente|lotado|movimento|multidao|ambiente cheio/',$n)) $flags[]='prefere ambiente tranquilo';
+  if(preg_match('/luz forte|claridade|iluminacao/',$n)) $flags[]='sensibilidade à luz';
+  if(preg_match('/cheiro|perfume|fragrancia/',$n)) $flags[]='sensibilidade a cheiros';
+  if(preg_match('/medo|chora|chorando|crise|agitado|nao deixa|foge|ansiedade|nervoso/',$n)) $flags[]='precisa de adaptação sem pressa';
+  if(preg_match('/rotina|previsibilidade|mesmo barbeiro|sempre o mesmo/',$n)) $flags[]='prefere rotina e o mesmo barbeiro';
+  if($flags) $st['sensory_notes']=implode('; ',$flags);
+  if($cn=$this->childName($raw,$n)) $st['child_name']=$cn;
+  return $st; }
+ private function nodeOr(string $slug,string $fallback,array $st): string {
+  try{ return $this->say($slug,$st); }catch(\Throwable $e){ return $this->render($fallback,$st); } }
+ private function maxTeia(array $st,string $input,string $step): ?array {
+  $n=self::normalizeText($input);
+  $letters=preg_replace('/[^a-z]/','',$n);
+  if($letters===''||preg_match('/^dom-[a-z0-9]+$/',$n)) return null;
+  if(preg_match('/^[\d\s()+-]+$/',trim($input))) return null; // telefone/código: etapa decide
+  $st=$this->sensoryContext($st,$input,$n);
+  $child=preg_match('/crianca|filho|filha|infantil|bebe|menino|menina|pequeno|pequena/',$n);
+  $neuro=preg_match('/neurodiverg|autis|tdah|defici|sindrome de down|sensorial|cadeirante|acessib|libras|surdo|cego|baixa visao|mobilidade/',$n);
+  $sensory=!empty($st['sensory_notes']);
+  $wantsTime=preg_match('/horario|agendar|marcar|reservar|vaga|atendimento|conseguir|quando|bom horario|melhor horario/',$n);
+  /* --- contexto rico: criança/neurodivergência/sensibilidade --- */
+  if($neuro||($child&&$sensory)||preg_match('/horario (mais )?(tranquilo|vazio|reservado|exclusivo)|ambiente (mais )?tranquilo|sem movimento|menos movimento/',$n)){
+   $st['access_context']=1; if($child){ $st['service_id']=6; $st['service_name']=$this->serviceName(6); }
+   if(empty($st['pref'])) $st['pref']='manha';
+   $who=!empty($st['child_name'])?'o '.$st['child_name']:'a criança';
+   $msgs=[];
+   $msgs[]='Seja muito bem-vindo à Dominus, '.($st['name']??'cliente Dominus').'. Todos são bem-vindos aqui. 🧩 Nossa equipe é treinada para atender crianças neurodivergentes e clientes com necessidades sensoriais, com atendimento exclusivo e respeito ao ritmo de cada criança.';
+   $detail=[];
+   if(str_contains($st['sensory_notes']??'','barulho'))
+    $detail[]='quanto ao barulho, podemos começar somente com a tesoura, apresentar cada ferramenta antes e ligar a máquina apenas se '.$who.' estiver confortável';
+   if(str_contains($st['sensory_notes']??'','toque'))
+    $detail[]='quanto ao toque, cada contato é anunciado antes e nada é feito sem a permissão de '.$who.'; o responsável pode permanecer ao lado durante todo o atendimento';
+   if(str_contains($st['sensory_notes']??'','ambiente'))
+    $detail[]='reservamos um horário exclusivo, no início da manhã ou da tarde, com a casa mais tranquila e menor movimento';
+   if(str_contains($st['sensory_notes']??'','adaptação'))
+    $detail[]='se houver desconforto, pausamos ou interrompemos sem estresse e sem cobrança adicional pelo tempo de adaptação';
+   if(preg_match('/cadeirante|mobilidade|rampa/',$n)) $detail[]='nossa equipe auxilia na chegada de clientes com mobilidade reduzida e adapta a cadeira com conforto e segurança';
+   if(preg_match('/libras|surdo|cego|baixa visao|cao guia/',$n)) $detail[]='nossa equipe se comunica com calma, por escrito quando necessário, e cães-guia têm acesso garantido';
+   if($detail) $msgs[]='Compreendo perfeitamente: '.implode('; ',$detail).'.';
+   $msgs[]=$wantsTime
+    ?'O melhor horário para '.$who.' é o atendimento exclusivo no início da manhã, com a casa tranquila. Deseja que eu reserve esse horário?'
+    :'Deseja que eu reserve um atendimento exclusivo para '.$who.', em horário reservado e sem pressa?';
+   $st['step']='menu';
+   return $this->out($msgs,[['📅 Agendar atendimento exclusivo','agendar'],['🌿 Horário reservado','horario_calmo'],
+    ['💙 Como é o atendimento?','crianca_neuro'],['🙋 Falar com humano','humano'],['Ver menu','menu']],$st,'joinha'); }
+  /* --- assuntos novos da teia máxima: slug => [regex, fallback] --- */
+  $topics=[
+   'so-tesoura'=>['/so (na )?tesoura|sem maquina|medo da maquina|nao usa maquina|maquina silenciosa|tesoura silenciosa/',
+    'Certamente, {nome}. Podemos realizar o atendimento somente com a tesoura, sem máquina e sem secador, apresentando cada ferramenta antes do uso. Informe essa preferência ao agendar e nossa equipe preparará tudo com antecedência.'],
+   'crise-pausa'=>['/se (ele|ela|a crianca) chorar|chorar no meio|entrar em crise|nao conseguir|desistir|parar no meio|se nao deixar|ficar agitado/',
+    'Não se preocupe, {nome}. Se houver choro ou desconforto, pausamos imediatamente, acolhemos a criança e só continuamos quando ela estiver confortável. Se não for possível concluir, reagendamos sem estresse e sem cobrança adicional pelo tempo de adaptação.'],
+   'visita-adaptacao'=>['/conhecer antes|visitar antes|passar ai antes|adaptacao|acostumar|conhecer o lugar|conhecer a barbearia/',
+    'Será um prazer receber vocês para uma visita de adaptação, {nome}. A criança conhece o ambiente, a cadeira e as ferramentas, sem compromisso de cortar no mesmo dia. Podemos reservar esse momento em horário exclusivo e tranquilo.'],
+   'acompanhante-junto'=>['/ficar junto|ficar do lado|permanecer ao lado|no colo|segurar a mao|pai pode ficar|mae pode ficar|responsavel junto/',
+    'O responsável pode permanecer ao lado durante todo o atendimento, {nome}, inclusive segurando a mão da criança ou com ela no colo, se isso trouxer mais segurança.'],
+   'acessibilidade-fisica'=>['/cadeira de rodas|rampa|banheiro acessivel|mobilidade reduzida|muletas|andador|elevador/',
+    'A Dominus recebe clientes com mobilidade reduzida, {nome}. Nossa equipe auxilia na chegada e adapta a cadeira para o atendimento com conforto e segurança. Se desejar, reserve um horário exclusivo para uma chegada mais tranquila.'],
+   'libras-comunicacao'=>['/libras|surdo|surda|deficiencia auditiva|interprete|cego|cega|baixa visao|braille|cao guia|audiodescricao/',
+    'Todos são bem-vindos à Dominus, {nome}. Nossa equipe se comunica com calma, por escrito quando necessário, e adapta o atendimento às necessidades de cada cliente, incluindo a presença de cão-guia.'],
+   'idade-infantil'=>['/idade minima|quantos anos|a partir de que idade|bebe pode|crianca de \d|meu filho tem|filha tem \d/',
+    'Atendemos crianças de todas as idades, {nome}, sempre no ritmo de cada uma e com o responsável ao lado. Para os menores, recomendamos o atendimento exclusivo no início da manhã, com a casa tranquila.'],
+   'mesmo-barbeiro'=>['/mesmo barbeiro|barbeiro paciente|quem atende crianca|qual barbeiro|barbeiro de sempre|profissional paciente/',
+    'Você pode escolher o barbeiro e manter sempre o mesmo profissional, {nome}, o que ajuda muito na rotina e na confiança. Para crianças, nossa equipe é treinada e o atendimento é feito sem pressa.'],
+   'tempo-extra'=>['/quanto tempo demora|demora quanto|duracao|leva quanto tempo|tempo do corte|tempo de atendimento/',
+    'O Corte Dominus leva cerca de 40 minutos, a Barba Ritual 30 e o Combo 70, {nome}. No atendimento exclusivo infantil reservamos tempo adicional de adaptação, sem cobrança extra.'],
+   'higiene-seguranca'=>['/higiene|esteriliz|navalha descartavel|lamina nova|toalha limpa|seguranca|limpeza|desinfet/',
+    'A higiene é prioridade na Dominus, {nome}: lâminas descartáveis trocadas a cada cliente, ferramentas esterilizadas e toalhas individuais.'],
+   'tipos-cabelo'=>['/crespo|cacheado|ondulado|liso|calvo|careca|falha no cabelo|queda de cabelo|caspa|coceira|dermatite|alopecia/',
+    'Nossa equipe atende todos os tipos de cabelo, {nome} — crespo, cacheado, ondulado ou liso — e indica o corte e os produtos adequados. Para caspa, coceira ou queda persistente, recomendamos também a avaliação de um dermatologista.'],
+   'manutencao-corte'=>['/de quanto em quanto tempo|voltar quando|manutencao|retocar|quando cortar de novo|frequencia/',
+    'Para manter o acabamento, {nome}, o degradê pede retoque a cada 15 dias e os cortes clássicos a cada 3 ou 4 semanas. O Clube Dominus ajuda a manter essa rotina com créditos e prioridade na agenda.'],
+   'foto-referencia'=>['/mostrar (uma )?foto|foto de referencia|quero igual|referencia do corte|print do corte/',
+    'Pode trazer a foto de referência, {nome}. Nosso barbeiro avalia o seu tipo de cabelo e adapta o modelo para o melhor resultado.'],
+   'vale-presente'=>['/vale presente|gift card|cartao presente|presentear|presente para/',
+    'Oferecemos vale-presente Dominus, {nome}, ideal para presentear com um ritual completo. Nossa equipe registra o presente e o convidado agenda quando desejar.'],
+   'eventos-grupo'=>['/casamento|noivo|padrinhos|grupo|empresa|evento|formatura|dia do noivo/',
+    'Preparamos grupos para casamentos e eventos, {nome}, com horários reservados e atendimento exclusivo para noivo e padrinhos. Informe a data e a quantidade de pessoas para organizarmos a experiência.'],
+   'trabalho-vagas'=>['/vaga de emprego|trabalhar ai|curriculo|contratando|emprego|parceria|franquia/',
+    'Agradecemos o interesse, {nome}. Para vagas e parcerias, nossa equipe recebe currículos e propostas diretamente na casa, em horário comercial.'],
+   'reclamacao'=>['/reclamacao|insatisfeito|nao gostei|problema com|mal atendido|pessimo|horrivel|decepcionado/',
+    'Pedimos sinceras desculpas pelo inconveniente, {nome}. Sua experiência é prioridade: acionarei o gerente responsável para resolver a situação com você.'],
+   'domingo-feriado'=>['/domingo|feriado|abre no feriado|funciona domingo/',
+    'A casa funciona de segunda a sábado, das 9h às 20h, {nome}. Aos domingos e feriados descansamos as tesouras para recebê-lo com excelência na segunda-feira.'],
+   'parcelamento'=>['/parcela|parcelado|divide no cartao|quantas vezes|sem juros/',
+    'Aceitamos Pix, dinheiro e cartão de crédito e débito, {nome}. Para valores maiores, nossa equipe confirma as condições de parcelamento no momento do pagamento, sem taxas ocultas.'],
+   'pet'=>['/cachorro|pet|animal de estimacao|levar meu cao/',
+    'Animais de estimação são bem-vindos na sala de espera, {nome}, acompanhados do responsável. Cães-guia têm acesso garantido a todos os ambientes.'],
+   'desconto-promo'=>['/desconto|promocao|oferta|preco especial|mais barato|condicao especial/',
+    'Condições especiais para você, {nome}: o Combo Corte + Barba, 15% para convidados indicados e os créditos do Clube Dominus. Deseja aproveitar alguma delas?'],
+   'agendar-outro'=>['/agendar para (meu|minha|o|a)|marcar para (meu|minha)|horario para meu filho|horario para minha filha|para meu marido|para meu pai/',
+    'Certamente, {nome}. Posso reservar o horário para outra pessoa: basta selecionar o serviço e o barbeiro, e o código da reserva ficará registrado em seu nome.'],
+   'contato-redes'=>['/instagram|rede social|telefone|numero de contato|whatsapp da barbearia|como falo com voces/',
+    'Você pode falar conosco pelo botão de WhatsApp do site, {nome}, ou diretamente por aqui comigo. Estou à disposição para agendar e tirar dúvidas.'],
+  ];
+  foreach($topics as $slug=>[$re,$fallback])
+   if(preg_match($re,$n)){ $st['step']='menu';
+    if($slug==='reclamacao') $this->p->prepare('INSERT INTO alerts(type,message,created_at) VALUES(?,?,?)')
+     ->execute(['reclamacao',($st['name']??'Cliente').' relatou insatisfação pelo Dom',date('c')]);
+    return $this->out([$this->nodeOr($slug,$fallback,$st)],
+     [['📅 Agendar horário','agendar'],['🙋 Falar com humano','humano'],['Ver menu','menu']],$st,'joinha'); }
+  /* produto específico: preço e estoque reais */
+  if(preg_match('/pomada|oleo de barba|shampoo|balm|navalha profissional|kit ritual/',$n)
+     &&preg_match('/tem|preco|quanto|estoque|comprar|vende/',$n)){
+   foreach($this->products() as $pr){
+    $key=self::normalizeText(explode(' ',$pr['name'])[0]);
+    if(str_contains($n,$key)||str_contains($n,self::normalizeText($pr['name']))){
+     $st['step']='menu';
+     return $this->out([$pr['emoji'].' '.$pr['name'].' — R$ '.number_format($pr['price'],2,',','.')
+      .'. '.((int)$pr['stock']>0?'Temos '.(int)$pr['stock'].' unidade(s) em estoque, {nome}.':'No momento está esgotado, {nome}, mas posso avisar quando chegar.')],
+      [['🛍️ Ver loja','loja'],['Ver menu','menu']],$st,'apontar'); } } }
+  /* sinônimos de agendar que a teia antiga não conhecia */
+  if(preg_match('/tapa no visual|dar um trato|arrumar o cabelo|arrumar meu cabelo|renovar o visual|consegue me atender|conseguem me atender|quero um horario|preciso de um horario|marca pra mim|marque para mim|fazer a barba|fazer barba|dar um grau|cuidar do visual|me atender (hoje|amanha|sabado)/',$n)){
+   $st=$this->parseWhen($st,$n);
+   $st['service_id']=preg_match('/barba/',$n)&&!preg_match('/cabelo|corte/',$n)?2:1;
+   if($child){ $st['service_id']=6; }
+   $st['service_name']=$this->serviceName($st['service_id']);
+   $msgs=['Perfeito, '.($st['name']??'cliente Dominus').'. '.$st['service_name']
+    .(!empty($st['date'])?' em '.date('d/m',strtotime($st['date'])):'')
+    .(!empty($st['pref'])?' no período da '.($st['pref']==='manha'?'manhã':'tarde'):'').'. Vamos prosseguir com a reserva.'];
+   if(empty($st['name'])){ $st['step']='name'; $msgs[]='Como posso chamar você?';
+    return $this->out($msgs,[],$st,'acenar'); }
+   $st['step']='barber'; $msgs[]=$this->say('barbeiro',$st);
+   return $this->out($msgs,$this->barberOpts(),$st,'apontar'); }
+  /* etapa de nome/telefone/código: frase longa não é dado inválido, é conversa */
+  if(in_array($step,['phone','verify_phone_input','verify_code','cancel_code','reschedule_code','referral_code'],true)
+     &&str_word_count($n)>=4){
+   $st['step']='menu';
+   return $this->out(['Compreendo, '.($st['name']??'cliente Dominus').'. Para ajudar da melhor forma, selecione uma opção abaixo ou escreva sua solicitação, por exemplo: "quero agendar sábado de manhã" ou "atendimento para criança neurodivergente".'],
+    [['📅 Agendar horário','agendar'],['🧩 Atendimento neurodivergente','acessibilidade'],
+     ['✂️ Catálogo de cortes','cortes'],['🙋 Falar com humano','humano'],['Ver menu','menu']],$st,'pensar'); }
+  return null; }
  public function handle(array $st,string $input,string $choice): array {
   $msgs=[];$options=[];$pose='acenar';$step=$st['step']??'start';
   $txt=mb_strtolower(trim($input)); $ntxt=self::normalizeText($input);
+  if($input!==''&&$choice===''){ $max=$this->maxTeia($st,$input,$step); if($max) return $max; }
   // texto livre inteligente
   if($input!=='' && !in_array($step,['phone','verify_code','verify_phone_input','rating_comment','referral_code','reschedule_code','cancel_code'],true) && !($step==='name' && $this->extractName($input)!==null)){
 
@@ -308,10 +474,7 @@ class Flow {
    $cut=$this->findCut($txt);
    if($cut && preg_match('/quero|agendar|cortar|corte|s[aá]bado|amanh[aã]|hoje|manh[aã]|tarde/',$txt)){
      $st=$this->applyCut($st,$cut);
-     if(str_contains($txt,'sábado')||str_contains($txt,'sabado')) $st['date']=date('Y-m-d',strtotime('next saturday'));
-     if(str_contains($txt,'amanhã')||str_contains($txt,'amanha')) $st['date']=date('Y-m-d',strtotime('+1 day'));
-     if(str_contains($txt,'hoje')) $st['date']=date('Y-m-d');
-     $st['pref']=str_contains($txt,'manhã')||str_contains($txt,'manha')?'manha':(str_contains($txt,'tarde')?'tarde':'');
+     $st=$this->parseWhen($st,$ntxt);
      $msgs[]='Excelente escolha, '.($st['name']??'cliente Dominus').'! ✂️ '.$cut['name'].' — R$ '.number_format($cut['price'],0,',','.').', aproximadamente '.$cut['duration'].' min'.($st['date']?', em '.date('d/m',strtotime($st['date'])):'').'. Vamos prosseguir com a reserva.';
      if(empty($st['name'])){ $st['step']='name'; $msgs[]='Como posso chamar você?'; return $this->out($msgs,[],$st,'acenar'); }
      $st['step']='barber'; $msgs[]=$this->say('barbeiro',$st);
@@ -321,10 +484,7 @@ class Flow {
      $st['service_id']=str_contains($txt,'barba')&&!str_contains($txt,'cort')?2:1;
      if(str_contains($txt,'combo')||(str_contains($txt,'barba')&&str_contains($txt,'cort'))) $st['service_id']=3;
      $st['service_name']=$this->serviceName($st['service_id']);
-     if(str_contains($txt,'sábado')||str_contains($txt,'sabado')) $st['date']=date('Y-m-d',strtotime('next saturday'));
-     if(str_contains($txt,'amanhã')||str_contains($txt,'amanha')) $st['date']=date('Y-m-d',strtotime('+1 day'));
-     if(str_contains($txt,'hoje')) $st['date']=date('Y-m-d');
-     $st['pref']=str_contains($txt,'manhã')||str_contains($txt,'manha')?'manha':(str_contains($txt,'tarde')?'tarde':'');
+     $st=$this->parseWhen($st,$ntxt);
      $msgs[]='Perfeito, '.($st['name']??'cliente Dominus').'! '.$st['service_name'].($st['date']?' em '.date('d/m',strtotime($st['date'])):'').($st['pref']?' de '.($st['pref']==='manha'?'manhã':'tarde'):'').'. Vamos prosseguir com a reserva.';
      $step='barber'; $st['step']='barber'; $msgs[]=$this->say('barbeiro',$st);
      return $this->out($msgs,$this->barberOpts(),$st,'apontar');
@@ -339,7 +499,10 @@ class Flow {
      $parts[]=$sv['name'].' R$ '.number_format((float)$sv['price'],2,',','.');
     $msgs[]=implode(' · ',$parts).'. Quer agendar?';
     return $this->out($msgs,[['📅 Agendar','agendar'],['Voltar ao menu','menu']],$st,'joinha'); }
-   elseif($step==='menu' && $input!==''){ $msgs[]='Não consegui identificar sua solicitação. Selecione uma opção abaixo ou escreva, por exemplo, "quero cortar sábado de manhã".'; return $this->out($msgs,$this->opts('menu'),$st,'pensar'); }
+   elseif($input!==''&&!in_array($step,['name','phone','verify_code','verify_phone_input','cancel_code','reschedule_code','referral_code','rating_comment'],true)){ $msgs[]='Para atender você com excelência, '.($st['name']??'cliente Dominus').', selecione uma opção abaixo ou escreva sua solicitação, por exemplo: "quero cortar sábado de manhã", "tem horário hoje?" ou "atendimento para criança neurodivergente".';
+    return $this->out($msgs,[['📅 Agendar horário','agendar'],['✂️ Catálogo de cortes','cortes'],
+     ['🧩 Atendimento neurodivergente','acessibilidade'],['🥤 Bebidas da casa','bebidas'],
+     ['🙋 Falar com humano','humano'],['Ver menu','menu']],$st,'pensar'); }
   }
   if($choice!=='' && ($step==='start'||str_starts_with($choice,'cut:')||$choice==='quiz'||$choice==='cortes')) return $this->choice($st,$choice,$step);
   switch($step){
@@ -516,7 +679,17 @@ class Flow {
     $top=$rec[0]['cut']; $second=$rec[1]['cut']; $st['step']='quiz_done';
     return $this->out(['Após analisar suas preferências, '.($st['name']??'cliente Dominus').'. Minha recomendação para você é: '.$top['name'].' — '.$top['descr'].' R$ '.number_format($top['price'],0,',','.').', manutenção '.$top['maintenance'].'. Segunda opção: '.$second['name'].'.'],
      [['✂️ Agendar '.$top['name'],'cut:'.$top['slug']],['✂️ Prefiro '.$second['name'],'cut:'.$second['slug']],['Ver catálogo todo','cortes']],$st,'comemorar'); }
-  if($choice==='agendar'){ $this->hit('menu','📅 Agendar horário'); $st['step']='service'; $msgs[]=$this->say('agendar',$st);
+  if($choice==='agendar'){ $this->hit('menu','📅 Agendar horário');
+    if(!empty($st['access_context'])&&!empty($st['child_name'])){
+     $st['service_id']=6; $st['service_name']=$this->serviceName(6);
+     if(empty($st['pref'])) $st['pref']='manha';
+     if(empty($st['name'])){ $st['step']='name';
+      return $this->out(['Perfeito. Reservaremos o atendimento exclusivo do '.$st['child_name'].' no início da manhã, com a casa tranquila. Como posso chamar você?'],[],$st,'acenar'); }
+     $st['step']='barber';
+     return $this->out(['Perfeito, '.$st['name'].'. Corte Infantil em atendimento exclusivo para o '.$st['child_name']
+      .(!empty($st['sensory_notes'])?' ('.$st['sensory_notes'].')':'')
+      .', preferencialmente no início da manhã. '.$this->say('barbeiro',$st)],$this->barberOpts(),$st,'apontar'); }
+    $st['step']='service'; $msgs[]=$this->say('agendar',$st);
     $opts=array_map(fn($s)=>['label'=>$s['name'].' — R$ '.number_format($s['price'],0,',','.'),'value'=>'service:'.$s['id']],$this->services());
     return $this->out($msgs,$opts,$st,'apontar'); }
   if(str_starts_with($choice,'service:')){ $st['service_id']=(int)substr($choice,8); $st['service_name']=$this->serviceName($st['service_id']);
@@ -789,11 +962,14 @@ class Flow {
     $this->p->prepare('INSERT OR IGNORE INTO benefit_claims(phone,kind,ref,created_at) VALUES(?,?,?,?)')
      ->execute([$phone,$kind,$ref,date('c')]);
    $benefits=implode(' · ',$quote['labels']);
-   $this->p->prepare('INSERT INTO appointments(code,client_name,phone,service_id,barber_id,date,time,price,created_at,cut_id,duration,benefits,credit_used,referral_code)
-    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+   $notes=!empty($st['access_context'])?trim('Atendimento exclusivo'.(!empty($st['child_name'])?' — criança: '.$st['child_name']:'').(!empty($st['sensory_notes'])?'; '.$st['sensory_notes']:'')):'';
+   $this->p->prepare('INSERT INTO appointments(code,client_name,phone,service_id,barber_id,date,time,price,created_at,cut_id,duration,benefits,credit_used,referral_code,notes)
+    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
     ->execute([$code,mb_substr($st['name']??'Cliente',0,60),$phone,$serviceId,$barberId,$date,$time,$price,
-     date('c'),$cutId,$duration,$benefits,$creditUsed,$referralCode]);
+     date('c'),$cutId,$duration,$benefits,$creditUsed,$referralCode,$notes]);
    $apptId=(int)$this->p->lastInsertId();
+   if($notes!=='') $this->p->prepare('INSERT INTO alerts(type,message,created_at) VALUES(?,?,?)')
+    ->execute(['acessibilidade','🧩 '.$notes.' — agendamento '.$code.' em '.date('d/m',strtotime($date)).' às '.$time,date('c')]);
    if(!empty($st['reminder_minutes'])&&$this->isVerified($st))
     $this->p->prepare('INSERT INTO reminders(phone,name,appointment_id,minutes_before,status,created_at) VALUES(?,?,?,?,?,?)')
      ->execute([$phone,mb_substr($st['name']??'Cliente',0,60),$apptId,(int)$st['reminder_minutes'],'pendente',date('c')]);

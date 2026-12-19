@@ -397,7 +397,7 @@ $p->prepare("UPDATE flow_nodes SET message='Bebida editada na teia, {nome}!' WHE
 Db::migrate($p);
 $r=$f->handle(['name'=>'Zé','step'=>'menu'],'tem bebida?','');
 ok(str_contains(implode(' ',$r['messages']),'Bebida editada na teia'),'bloco novo obedece edição da teia');
-ok($p->query("SELECT value FROM meta WHERE key='seed_version'")->fetchColumn()==='6','migração v6 registrada');
+ok($p->query("SELECT value FROM meta WHERE key='seed_version'")->fetchColumn()==='7','migração v7 (teia máxima) registrada');
 ok(str_contains($idx,'/api/lembretes/disparar')&&str_contains($idx,'Lembretes da vaga'),
  'painel mostra e dispara lembretes');
 
@@ -605,7 +605,82 @@ $p->prepare("INSERT OR REPLACE INTO meta(key,value) VALUES('seed_version','5')")
 Db::migrate($p);
 ok(str_contains((string)$p->query("SELECT message FROM flow_nodes WHERE slug='saudacao'")->fetchColumn(),'atendimento exclusivo')
  &&$p->query("SELECT message FROM flow_nodes WHERE slug='formal-custom'")->fetchColumn()==='E aí, beleza?'
- &&$p->query("SELECT value FROM meta WHERE key='seed_version'")->fetchColumn()==='6',
+ &&$p->query("SELECT value FROM meta WHERE key='seed_version'")->fetchColumn()==='7',
  'migração v6 formaliza padrão antigo e preserva bloco personalizado');
+
+
+// ===== Teia máxima: contexto, sinônimos e intenções em qualquer etapa =====
+// print 19/12 04:49: mensagem longa na etapa do WhatsApp não é "número inválido"
+$r=$f->handle(['name'=>'Eidison','step'=>'phone'],
+ 'Oi, bom dia! Tenho Luan criança autista que odeia barulho de máquinas e não suporta que fique tocando nela. Mas vi que aqui tem pessoas treinadas pra isso, como faço para conseguir um bom horário?','');
+$msgL=implode(' ',$r['messages']);
+ok(str_contains($msgL,'Luan')&&str_contains($msgL,'barulho')&&str_contains($msgL,'toque')
+ &&str_contains($msgL,'atendimento exclusivo')&&str_contains($msgL,'início da manhã')
+ &&!str_contains($msgL,'não parece válido')&&!str_contains($msgL,'campeão')&&!str_contains($msgL,'horário calmo'),
+ 'contexto Luan: barulho+toque entendidos na etapa do WhatsApp, tom formal');
+ok(($r['state']['child_name']??'')==='Luan'&&!empty($r['state']['access_context'])
+ &&str_contains($r['state']['sensory_notes']??'','barulho')
+ &&in_array('agendar',array_column($r['options'],'value')),
+ 'contexto guardado: criança, sensibilidade e opção de agendar exclusivo');
+$r2=$f->handle($r['state'],'','agendar');
+ok(($r2['state']['step']??'')==='barber'&&($r2['state']['service_id']??0)===6
+ &&str_contains(implode(' ',$r2['messages']),'Luan'),
+ 'agendar exclusivo pré-seleciona Corte Infantil e vai ao barbeiro');
+// sinônimos e dias da semana
+foreach([['quero dar um tapa no visual sexta de manhã','barber'],
+ ['consegue me atender amanhã?','barber'],
+ ['preciso arrumar o cabelo','barber'],
+ ['quero fazer a barba sábado','barber']] as [$q,$stepExp]){
+ $r=$f->handle(['name'=>'E','step'=>'menu'],$q,'');
+ ok(($r['state']['step']??'')===$stepExp,"sinônimo de agendar entende: $q"); }
+$r=$f->handle(['name'=>'E','step'=>'menu'],'quero cortar sexta de manhã','');
+ok(!empty($r['state']['date'])&&date('w',strtotime($r['state']['date']))==='5'
+ &&($r['state']['pref']??'')==='manha','dia da semana + período entendidos');
+// assuntos novos
+foreach([['ele tem medo da máquina, pode ser só na tesoura?','tesoura'],
+ ['e se ela chorar no meio do corte?','pausamos'],
+ ['posso conhecer a barbearia antes com meu filho?','adaptação'],
+ ['posso ficar do lado dele durante o corte?','ao lado'],
+ ['vocês atendem cadeirante?','mobilidade'],
+ ['atendem pessoa surda, tem libras?','bem-vindos'],
+ ['quanto tempo demora o corte?','40 minutos'],
+ ['a navalha é descartável? e a higiene?','descartáveis'],
+ ['meu cabelo é crespo, vocês cortam?','crespo'],
+ ['de quanto em quanto tempo devo voltar?','15 dias'],
+ ['posso mostrar uma foto de referência?','foto de referência'],
+ ['vocês têm vale presente?','vale-presente'],
+ ['abre no domingo e feriado?','segunda a sábado'],
+ ['posso parcelar no cartão?','parcelamento'],
+ ['posso levar meu cachorro?','sala de espera'],
+ ['tem algum desconto ou promoção?','Condições especiais'],
+ ['quero agendar para meu filho','outra pessoa'],
+ ['qual o instagram de vocês?','WhatsApp'],
+ ['não gostei do atendimento, quero reclamar','desculpas'],
+ ['vocês estão contratando? mando currículo?','currículos'],
+ ['quero um horário mais tranquilo, sem movimento','exclusivo'],
+ ['minha filha tem 4 anos, vocês cortam?','todas as idades'],
+ ['quero sempre o mesmo barbeiro paciente','mesmo profissional'],
+ ['tem pomada matte? quanto custa?','Pomada']] as [$q,$needle]){
+ $r=$f->handle(['name'=>'E','step'=>'menu'],$q,'');
+ ok(str_contains(implode(' ',$r['messages']),$needle),"teia máxima responde: $q"); }
+// frase desconhecida longa na etapa do telefone: acolhe e oferece caminho
+$r=$f->handle(['name'=>'E','step'=>'phone'],'boa tarde, eu queria saber mais informações sobre a casa de vocês por favor','');
+ok(!str_contains(implode(' ',$r['messages']),'não parece válido')
+ &&count($r['options'])>=4,'frase longa no telefone não vira erro de número');
+// blocos novos existem na teia e migração não sobrescreve edição
+ok((int)$p->query('SELECT COUNT(*) FROM flow_nodes')->fetchColumn()>=63,'teia máxima: 63+ blocos');
+$p->prepare("UPDATE flow_nodes SET message='Tesoura editada na teia, {nome}.' WHERE slug='so-tesoura'")->execute();
+Db::migrate($p);
+$r=$f->handle(['name'=>'E','step'=>'menu'],'pode ser só na tesoura?','');
+ok(str_contains(implode(' ',$r['messages']),'Tesoura editada na teia'),'bloco da teia máxima obedece edição');
+// notas sensoriais gravadas no agendamento + alerta pra equipe
+$dayN=date('Y-m-d',strtotime('+3 days')); if(date('w',strtotime($dayN))==='0')$dayN=date('Y-m-d',strtotime('+4 days'));
+$r=$f->handle(['name'=>'Pai do Luan','phone'=>'81977776666','step'=>'confirm','service_id'=>6,
+ 'service_name'=>'Corte Infantil','barber_id'=>3,'barber_name'=>'Lucas Ferreira','date'=>$dayN,'time'=>'09:00',
+ 'access_context'=>1,'child_name'=>'Luan','sensory_notes'=>'sensibilidade a barulho; sensibilidade ao toque'],'','confirm_yes');
+$rowN=$p->prepare('SELECT notes FROM appointments WHERE code=?');$rowN->execute([$r['state']['code']??'']);
+ok(str_contains((string)$rowN->fetchColumn(),'Luan')
+ &&(int)$p->query("SELECT COUNT(*) FROM alerts WHERE type='acessibilidade'")->fetchColumn()>=1,
+ 'notas sensoriais no agendamento e alerta para a equipe');
 
 echo "\n$pass passaram, $fail falharam\n";exit($fail?1:0);

@@ -38,7 +38,7 @@ class Db {
   foreach([['orders','checkout_key','TEXT'],['flow_nodes','keywords',"TEXT DEFAULT ''"],['flow_nodes','custom','INTEGER DEFAULT 0'],['clients','club_points','INTEGER DEFAULT 0'],['clients','last_cut_slug','TEXT'],
            ['clients','club_joined_at','TEXT'],['ratings','photo','TEXT'],['ratings','cut_name','TEXT'],
            ['appointments','duration','INTEGER'],['appointments','benefits','TEXT'],
-           ['appointments','credit_used','INTEGER DEFAULT 0'],['appointments','referral_code','TEXT'],
+           ['appointments','credit_used','INTEGER DEFAULT 0'],['appointments','referral_code','TEXT'],['appointments','notes',"TEXT DEFAULT ''"],
            ['referrals','status',"TEXT DEFAULT 'pendente'"],['referrals','from_phone','TEXT'],
            ['referrals','to_phone','TEXT'],['referrals','used_at','TEXT'],
            ['waitlist','status',"TEXT DEFAULT 'aguardando'"],['waitlist','notified_at','TEXT'],
@@ -202,6 +202,42 @@ class Db {
     $p->prepare('UPDATE drinks SET descr=? WHERE descr=?')->execute([$b,$a]);
     $p->prepare('UPDATE ratings SET comment=? WHERE comment=?')->execute([$b,$a]); }
    $p->prepare("INSERT OR REPLACE INTO meta(key,value) VALUES('seed_version','6')")->execute(); }
+  /* Teia máxima (19/12/2026): migração v7 só ADICIONA blocos de intenções
+     (sensorial, acessibilidade, dúvidas do dia a dia); nunca sobrescreve
+     edição feita na Teia. O Dom entende os sinônimos em Flow::maxTeia(). */
+  if((int)($seedVer?:0)<7){ self::seedTeiaMaxima($p);
+   $p->prepare("INSERT OR REPLACE INTO meta(key,value) VALUES('seed_version','7')")->execute(); }
+ }
+ public static function seedTeiaMaxima(PDO $p): void {
+  $opts=[['📅 Agendar atendimento exclusivo','agendar'],['🧩 Acessibilidade','acessibilidade'],['🙋 Falar com humano','humano'],['Ver menu','menu']];
+  $nodes=[
+   ['so-tesoura','acessibilidade','Somente tesoura','Certamente, {nome}. Podemos realizar o atendimento somente com a tesoura, sem máquina e sem secador, apresentando cada ferramenta antes do uso. Informe essa preferência ao agendar e nossa equipe preparará tudo com antecedência.'],
+   ['crise-pausa','acessibilidade','Pausa e acolhimento','Não se preocupe, {nome}. Se houver choro ou desconforto, pausamos imediatamente, acolhemos a criança e só continuamos quando ela estiver confortável. Se não for possível concluir, reagendamos sem estresse e sem cobrança adicional pelo tempo de adaptação.'],
+   ['visita-adaptacao','acessibilidade','Visita de adaptação','Será um prazer receber vocês para uma visita de adaptação, {nome}. A criança conhece o ambiente, a cadeira e as ferramentas, sem compromisso de cortar no mesmo dia. Podemos reservar esse momento em horário exclusivo e tranquilo.'],
+   ['acompanhante-junto','acessibilidade','Responsável ao lado','O responsável pode permanecer ao lado durante todo o atendimento, {nome}, inclusive segurando a mão da criança ou com ela no colo, se isso trouxer mais segurança.'],
+   ['acessibilidade-fisica','acessibilidade','Mobilidade reduzida','A Dominus recebe clientes com mobilidade reduzida, {nome}. Nossa equipe auxilia na chegada e adapta a cadeira para o atendimento com conforto e segurança. Se desejar, reserve um horário exclusivo para uma chegada mais tranquila.'],
+   ['libras-comunicacao','acessibilidade','Comunicação acessível','Todos são bem-vindos à Dominus, {nome}. Nossa equipe se comunica com calma, por escrito quando necessário, e adapta o atendimento às necessidades de cada cliente, incluindo a presença de cão-guia.'],
+   ['idade-infantil','pergunta','Idade do corte infantil','Atendemos crianças de todas as idades, {nome}, sempre no ritmo de cada uma e com o responsável ao lado. Para os menores, recomendamos o atendimento exclusivo no início da manhã, com a casa tranquila.'],
+   ['mesmo-barbeiro','pergunta','Mesmo barbeiro','Você pode escolher o barbeiro e manter sempre o mesmo profissional, {nome}, o que ajuda muito na rotina e na confiança. Para crianças, nossa equipe é treinada e o atendimento é feito sem pressa.'],
+   ['tempo-extra','pergunta','Duração dos serviços','O Corte Dominus leva cerca de 40 minutos, a Barba Ritual 30 e o Combo 70, {nome}. No atendimento exclusivo infantil reservamos tempo adicional de adaptação, sem cobrança extra.'],
+   ['higiene-seguranca','pergunta','Higiene e segurança','A higiene é prioridade na Dominus, {nome}: lâminas descartáveis trocadas a cada cliente, ferramentas esterilizadas e toalhas individuais.'],
+   ['tipos-cabelo','pergunta','Tipos de cabelo','Nossa equipe atende todos os tipos de cabelo, {nome} — crespo, cacheado, ondulado ou liso — e indica o corte e os produtos adequados. Para caspa, coceira ou queda persistente, recomendamos também a avaliação de um dermatologista.'],
+   ['manutencao-corte','pergunta','Manutenção do corte','Para manter o acabamento, {nome}, o degradê pede retoque a cada 15 dias e os cortes clássicos a cada 3 ou 4 semanas. O Clube Dominus ajuda a manter essa rotina com créditos e prioridade na agenda.'],
+   ['foto-referencia','pergunta','Foto de referência','Pode trazer a foto de referência, {nome}. Nosso barbeiro avalia o seu tipo de cabelo e adapta o modelo para o melhor resultado.'],
+   ['vale-presente','venda','Vale-presente','Oferecemos vale-presente Dominus, {nome}, ideal para presentear com um ritual completo. Nossa equipe registra o presente e o convidado agenda quando desejar.'],
+   ['eventos-grupo','pergunta','Casamentos e grupos','Preparamos grupos para casamentos e eventos, {nome}, com horários reservados e atendimento exclusivo para noivo e padrinhos. Informe a data e a quantidade de pessoas para organizarmos a experiência.'],
+   ['trabalho-vagas','conversa','Vagas e parcerias','Agradecemos o interesse, {nome}. Para vagas e parcerias, nossa equipe recebe currículos e propostas diretamente na casa, em horário comercial.'],
+   ['reclamacao','humano','Reclamação','Pedimos sinceras desculpas pelo inconveniente, {nome}. Sua experiência é prioridade: acionarei o gerente responsável para resolver a situação com você.'],
+   ['domingo-feriado','pergunta','Domingos e feriados','A casa funciona de segunda a sábado, das 9h às 20h, {nome}. Aos domingos e feriados descansamos as tesouras para recebê-lo com excelência na segunda-feira.'],
+   ['parcelamento','pergunta','Parcelamento','Aceitamos Pix, dinheiro e cartão de crédito e débito, {nome}. Para valores maiores, nossa equipe confirma as condições de parcelamento no momento do pagamento, sem taxas ocultas.'],
+   ['pet','conversa','Animais de estimação','Animais de estimação são bem-vindos na sala de espera, {nome}, acompanhados do responsável. Cães-guia têm acesso garantido a todos os ambientes.'],
+   ['desconto-promo','pergunta','Condições especiais','Condições especiais para você, {nome}: o Combo Corte + Barba, 15% para convidados indicados e os créditos do Clube Dominus. Deseja aproveitar alguma delas?'],
+   ['agendar-outro','agendamento','Agendar para outra pessoa','Certamente, {nome}. Posso reservar o horário para outra pessoa: basta selecionar o serviço e o barbeiro, e o código da reserva ficará registrado em seu nome.'],
+   ['contato-redes','conversa','Contato','Você pode falar conosco pelo botão de WhatsApp do site, {nome}, ou diretamente por aqui comigo. Estou à disposição para agendar e tirar dúvidas.'],
+  ];
+  $st=$p->prepare('INSERT OR IGNORE INTO flow_nodes(slug,type,title,message,options,x,y,passes,clicks) VALUES(?,?,?,?,?,?,?,?,?)');
+  $i=0;
+  foreach($nodes as $n){ $st->execute([$n[0],$n[1],$n[2],$n[3],json_encode($opts,JSON_UNESCAPED_UNICODE),60+($i%6)*240,1660+intdiv($i,6)*200,4,'{}']); $i++; }
  }
  public static function seedTeiaGrande(PDO $p): void {
   if((int)$p->query('SELECT COUNT(*) FROM drinks')->fetchColumn()===0){

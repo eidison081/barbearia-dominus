@@ -77,6 +77,16 @@ públicos para o professor avaliar. Painel, Teia e Modo TV também ficam
 abertos nesta demonstração (Teia e Painel no menu principal), com dados simulados e
 telefones mascarados — não usar assim em produção.
 
+## Teia máxima (19/12/2026)
+O Dom entende o máximo de intenções e sinônimos sem IA externa: contexto
+sensorial (criança neurodivergente, barulho, toque, ambiente tranquilo) é
+guardado e vira atendimento exclusivo em horário reservado, com notas no
+agendamento e alerta para a equipe — mesmo quando a mensagem chega na etapa
+do nome ou do WhatsApp. São **63+ blocos** na teia, incluindo tesoura sem
+máquina, pausa/acolhimento, visita de adaptação, mobilidade, Libras,
+higiene, tipos de cabelo e dezenas de dúvidas do dia a dia, tudo em tom
+formal de luxo e editável na Teia.
+
 ## Teia grande (19/12/2026)
 A teia do fluxo virou uma verdadeira teia de aranha: **40 blocos** ligados
 (migração `seed_version=3`, idempotente — só adiciona, nunca sobrescreve
@@ -150,7 +160,7 @@ Suíte: `php tests/run.php` — 172 testes.
 5. Toca em **ENVIAR RESUMO PELO WHATSAPP**: o WhatsApp abre em nova aba com
    nome, serviço, corte, barbeiro, data, horário, valor e código já escritos.
    (Na demo o número é fictício; em produção, basta trocar em `config.php`.)
-Suíte: `php tests/run.php` — 206 testes.
+Suíte: `php tests/run.php` — 242 testes.
 
 O Dom pergunta **"Como posso chamar você?"** e só aceita nome de verdade
 (1–3 palavras): frase/pedido digitado nessa etapa ("me indique o melhor
